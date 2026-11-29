@@ -1,0 +1,147 @@
+{
+  "mesh": "../../../examples/riemann/mesh.csv",
+  "time_layers": 101,
+  "gamma": 1.4,
+  "cases": [
+    {
+      "test": 1,
+      "states": {
+        "left": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 1.0
+        },
+        "right": {
+          "density": 0.125,
+          "velocity": 0.0,
+          "pressure": 0.1
+        }
+      },
+      "t_end": 0.25,
+      "reference": {
+        "p_star": 0.30313,
+        "u_star": 0.92745,
+        "rho_star_left": 0.42632,
+        "rho_star_right": 0.26557
+      },
+      "tolerance": {
+        "p_star": 1e-05,
+        "u_star": 1e-05,
+        "rho_star_left": 1e-05,
+        "rho_star_right": 1e-05
+      }
+    },
+    {
+      "test": 2,
+      "states": {
+        "left": {
+          "density": 1.0,
+          "velocity": -2.0,
+          "pressure": 0.4
+        },
+        "right": {
+          "density": 1.0,
+          "velocity": 2.0,
+          "pressure": 0.4
+        }
+      },
+      "t_end": 0.15,
+      "reference": {
+        "p_star": 0.00189,
+        "u_star": 0.0,
+        "rho_star_left": 0.02185,
+        "rho_star_right": 0.02185
+      },
+      "tolerance": {
+        "p_star": 1e-05,
+        "u_star": 1e-10,
+        "rho_star_left": 1e-05,
+        "rho_star_right": 1e-05
+      }
+    },
+    {
+      "test": 3,
+      "states": {
+        "left": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 1000.0
+        },
+        "right": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 0.01
+        }
+      },
+      "t_end": 0.012,
+      "reference": {
+        "p_star": 460.894,
+        "u_star": 19.5975,
+        "rho_star_left": 0.57506,
+        "rho_star_right": 5.99924
+      },
+      "tolerance": {
+        "p_star": 0.001,
+        "u_star": 0.0001,
+        "rho_star_left": 1e-05,
+        "rho_star_right": 1e-05
+      }
+    },
+    {
+      "test": 4,
+      "states": {
+        "left": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 0.01
+        },
+        "right": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 100.0
+        }
+      },
+      "t_end": 0.035,
+      "reference": {
+        "p_star": 46.095,
+        "u_star": -6.19633,
+        "rho_star_left": 5.99242,
+        "rho_star_right": 0.57511
+      },
+      "tolerance": {
+        "p_star": 0.0001,
+        "u_star": 1e-05,
+        "rho_star_left": 1e-05,
+        "rho_star_right": 1e-05
+      }
+    },
+    {
+      "test": 5,
+      "states": {
+        "left": {
+          "density": 5.99924,
+          "velocity": 19.5975,
+          "pressure": 460.894
+        },
+        "right": {
+          "density": 5.99242,
+          "velocity": -6.19633,
+          "pressure": 46.095
+        }
+      },
+      "t_end": 0.035,
+      "reference": {
+        "p_star": 1691.64,
+        "u_star": 8.68975,
+        "rho_star_left": 14.2823,
+        "rho_star_right": 31.0426
+      },
+      "tolerance": {
+        "p_star": 0.01,
+        "u_star": 5e-05,
+        "rho_star_left": 0.0001,
+        "rho_star_right": 0.0001
+      }
+    }
+  ]
+}

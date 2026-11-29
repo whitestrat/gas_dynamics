@@ -44,3 +44,7 @@ __pycache__/
 /examples/riemann/f_t.csv
 /examples/riemann/f_xt/
 /examples/riemann/plots/
+
+# Результаты тестов Торо.
+/tests/riemann/toro/test_*/
+/tests/riemann/toro/comparison.csv
