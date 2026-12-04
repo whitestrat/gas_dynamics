@@ -16,11 +16,12 @@ class Calculation:
             self.path.mkdir(parents=True, exist_ok=True)
             #Создаём словарь для записи в json
             config = {"type": task.type, "path": str(self.path.absolute())}
+            task.write_auxiliary_files(self.path) #Записываем доп файлы в папкура счёта (например ну)
             params = task.params()
             for key in params.keys():
                 config[key] = params[key]
             with (self.path / "config.json").open("w", encoding="utf-8") as file:
-                json.dump(config, file, indent=4, ensure_ascii=False)
+                json.dump(config, file, indent=4, ensure_ascii=False) 
     
     def run(self):
         root = Path(__file__).resolve().parents[1]
