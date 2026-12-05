@@ -1,15 +1,11 @@
-"""Построение графиков по результатам расчёта."""
-
 import argparse
 from pathlib import Path
-
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from calculation import Calculation
 from graph import plot_time_layer, riemann_pu, riemann_xt
 
+plt.switch_backend("Agg") # не открывает окно
 
 def plot_results(path, dpi):
     calc = Calculation.open(path)
@@ -30,16 +26,16 @@ def plot_results(path, dpi):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directories", type=Path, nargs="+", help="каталоги с результатами")
-    parser.add_argument("--dpi", type=int, default=160)
+    
+    DPI = 160
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("directories", type=Path, nargs="+")
     args = parser.parse_args()
-    if args.dpi < 50:
-        parser.error("--dpi должен быть не меньше 50")
 
     try:
         for directory in args.directories:
-            plot_results(directory, args.dpi)
+            plot_results(directory, dpi=DPI)
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f"Ошибка построения графиков: {error}\n")
 
