@@ -52,8 +52,10 @@ int main(int argc, const char* argv[]){
         config_file >> config;
     }catch(const json::parse_error& e){
         std::cerr << e.what() << std::endl;   
+        return 1;
     }catch(const std::exception& e){
         std::cerr << e.what() << std::endl; 
+        return 1;
     }
 
     //Что хотим достать из конфига:
@@ -76,7 +78,7 @@ int main(int argc, const char* argv[]){
             std::cerr << "wrong task type" << std::endl;
             return 1;
         }
-
+        out_path = config["path"];
         mesh_path = config["mesh"];
 
         initial_state_path = config["initial_state"];
@@ -108,9 +110,11 @@ int main(int argc, const char* argv[]){
         
 
     }catch(const json::exception& e){
-        std::cerr << e.what() << std::endl;   
+        std::cerr << e.what() << std::endl;
+        return 1;
     }catch(const std::exception& e){
         std::cerr << e.what() << std::endl; 
+        return 1;
     }
 
     //Импорт модулей
@@ -132,6 +136,7 @@ int main(int argc, const char* argv[]){
     auto order = ModuleLoader::import<flows1d_intf::order_func>(
         solver_name+".so", flows1d_intf::order
     );
+    size_t n_fic = order(); // Число фиктивных ячеек с одной стороны
     //Схема
     auto flows = ModuleLoader::import<flows1d_intf::flows_func>(
         solver_name+".so", flows1d_intf::flows_func_name
@@ -158,49 +163,51 @@ int main(int argc, const char* argv[]){
     std::vector<double> u_0 = initial_state_file.GetColumn<double>("u");
     std::vector<double> P_0 = initial_state_file.GetColumn<double>("P");
 
+    size_t Np = rho_0.size(); // Число физических ячеек
+    size_t N = Np + 2*n_fic; // Число всех ячеек
+
     //Создаём фиктивные ячейки
-    std::vector<double> mesh(mesh_0.size()+2*order());
-    std::vector<double> rho(rho_0.size()+2*order());
-    std::vector<double> u(u_0.size()+2*order());
-    std::vector<double> P(P_0.size()+2*order());
+    std::vector<double> mesh(N+1);
+    std::vector<double> rho(N);
+    std::vector<double> u(N);
+    std::vector<double> P(N);
     for(size_t i = 0; i < mesh_0.size(); i++){
-        mesh[i+order()] = mesh_0[i];
+        mesh[i+n_fic] = mesh_0[i];
     }
     for(size_t i = 0; i < rho_0.size(); i++){
-        rho[i+order()] = rho_0[i];
-        u[i+order()] = u_0[i];
-        P[i+order()] = P_0[i];
+        rho[i+n_fic] = rho_0[i];
+        u[i+n_fic] = u_0[i];
+        P[i+n_fic] = P_0[i];
     }
-    W w{rho.data(), u.data(), P.data(), rho.size()};
-    boundary_left(mesh.data(), &w, order(), lb_params.data(), lb_params.size());
-    boundary_right(mesh.data(), &w, order(), rb_params.data(), rb_params.size());
+    W w{rho.data(), u.data(), P.data(), N};
 
     //Контейнер для потоков
-    std::vector<double> F_m(rho.size()-1); //число граней
-    std::vector<double> F_imp(rho.size()-1);
-    std::vector<double> F_e(rho.size()-1);
-    F f{F_m.data(), F_imp.data(), F_e.data(), rho.size()-1};
+    std::vector<double> F_m(Np+1); //число физических граней
+    std::vector<double> F_imp(Np+1);
+    std::vector<double> F_e(Np+1);
+    F f{F_m.data(), F_imp.data(), F_e.data(), Np+1};
 
     //Контейнер для консервативной формы
-    std::vector<double> q1(rho.size()); //число граней
-    std::vector<double> q2(rho.size());
-    std::vector<double> q3(rho.size());
-    Q q{q1.data(), q2.data(), q3.data(), rho.size()};
+    std::vector<double> q1(N);
+    std::vector<double> q2(N);
+    std::vector<double> q3(N);
+    Q q{q1.data(), q2.data(), q3.data(), N};
 
     double t = 0.0;
     double dt = 0.0;
     bool cont = true;
     int err = 0;
-    std::vector<double> a(w.N);
+    std::vector<double> a(N);
     size_t negative_counter_rho = 0;
     size_t negative_counter_P = 0;
 
-    std::vector<WriterColumn> time_layer{WriterColumn{"density", w.rho+order()}, 
-    WriterColumn{"u", w.u+order()}, WriterColumn{"pressure", w.P+order()}};
-    size_t time_layer_rows = rho_0.size();
+    std::vector<WriterColumn> time_layer{WriterColumn{"density", w.rho+n_fic}, 
+    WriterColumn{"velicity", w.u+n_fic}, WriterColumn{"pressure", w.P+n_fic}};
     size_t step = 0;
     //Цикл расчёта и записи
     while(cont){
+        boundary_left(mesh.data(), &w, n_fic, lb_params.data(), lb_params.size());
+        boundary_right(mesh.data(), &w, n_fic, rb_params.data(), rb_params.size());
         EoS->sound_speed(&w, a.data());
         dt = delta_t(&w, a, mesh, CFL);
         if(t + dt > t_end){
@@ -213,29 +220,29 @@ int main(int argc, const char* argv[]){
         err = flows(mesh.data(), &w, &f, Riemann.get());
         if(err != 0){return err;}
         //Обновляем консервативные переменные
-        for(size_t i = 0; i < q.N; i++){
-            q.rho[i] += dt/(mesh[i+1]-mesh[i])*(f.F_m[i] -f.F_m[i+1]);
-            q.rho_u[i] += dt/(mesh[i+1]-mesh[i])*(f.F_imp[i] -f.F_imp[i+1]);
-            q.rho_e[i] += dt/(mesh[i+1]-mesh[i])*(f.F_e[i] -f.F_e[i+1]);
+        for(size_t i = 0; i < Np; i++){
+            q.rho[i+n_fic] += dt/(mesh[i+1+n_fic]-mesh[i+n_fic])*(f.F_m[i]-f.F_m[i+1]);
+            q.rho_u[i+n_fic] += dt/(mesh[i+1+n_fic]-mesh[i+n_fic])*(f.F_imp[i]-f.F_imp[i+1]);
+            q.rho_e[i+n_fic] += dt/(mesh[i+1+n_fic]-mesh[i+n_fic])*(f.F_e[i]-f.F_e[i+1]);
         }
         //Переводим в примитивные
         EoS->to_primitive(&q, &w);
         //Проверка на неотрицательность
-        for(size_t i = 0; i < w.N; i++){
-            if(w.rho[i] <= 0.0){
-                w.rho[i] = SMALL_NUMBER;
+        for(size_t i = 0; i < Np; i++){
+            if(w.rho[i+n_fic] <= 0.0){
+                w.rho[i+n_fic] = SMALL_NUMBER;
                 negative_counter_rho++;
             }
-            if(w.P[i] <= 0.0){
-                w.P[i] = SMALL_NUMBER;
+            if(w.P[i+n_fic] <= 0.0){
+                w.P[i+n_fic] = SMALL_NUMBER;
                 negative_counter_P++;
             }
         }
         t += dt;
         step++;
         //Запись
-        Writer->write_layer(step, time_layer_rows, time_layer);
         Writer->remember(t);
+        Writer->write_layer(step, Np, time_layer);
     }
     Writer->write();
     return 0;
