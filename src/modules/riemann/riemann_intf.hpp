@@ -21,10 +21,10 @@ public:
     virtual int flux_S0(const W* wL, const W* wR, F* result) const = 0;
 };
 
-using create_solver_f = RiemannSolver* (*)(const EOS*, const double*, std::size_t);
-using delete_solver_f = void (*)(RiemannSolver*);
-
-namespace riemann_interface {
+namespace riemann_intf {
+    using Class = RiemannSolver;
+    using create_f = RiemannSolver* (*)(const EOS*, const double*, std::size_t);
+    using delete_f = void (*)(RiemannSolver*);
     constexpr const char* create_f_name = "create_riemann_solver";
     constexpr const char* delete_f_name = "destroy_riemann_solver";
 }

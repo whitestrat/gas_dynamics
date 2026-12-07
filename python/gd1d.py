@@ -56,7 +56,7 @@ class gd1d:
             nodes = np.loadtxt(Path(self.mesh) / "nodes.csv")
             centers = 0.5*(nodes[1:] + nodes[:-1])
             values = np.column_stack([quant(centers) for quant in self.initial_state])
-            np.savetxt(in_st_path, values, delimiter=',')
+            np.savetxt(in_st_path, values, header="rho,u,P", comments='', delimiter=',')
         self.initial_state_path = str(in_st_path)
     
 Problem = gd1d

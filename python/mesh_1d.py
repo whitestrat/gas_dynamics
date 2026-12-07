@@ -18,8 +18,10 @@ class Mesh1d:
         path = Path(path)
         path = path / "mesh/"
         path.mkdir(parents=True, exist_ok=True)
-        np.savetxt(path / "nodes.csv", self.nodes[:, np.newaxis], delimiter=',')
-        np.savetxt(path / "cells.csv", self.cells, delimiter=',', fmt='%d')
+        np.savetxt(path / "nodes.csv", self.nodes[:, np.newaxis],
+                   header = "x", comments='', delimiter=',')
+        np.savetxt(path / "cells.csv", self.cells,
+                   header = "left,right", comments='', delimiter=',', fmt='%d')
         with open(path/ 'boundary.csv', 'w', encoding='utf-8') as f:
             writer = csv.writer(f)
             writer.writerows(self.boundary)

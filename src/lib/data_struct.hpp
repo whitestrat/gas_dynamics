@@ -19,5 +19,5 @@ struct F {
     double*     F_m;
     double*     F_imp;
     double*     F_e;
-    std::size_t N;   // число ГРАНЕЙ, а не ячеек
+    std::size_t N;   // число граней
 };
