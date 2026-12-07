@@ -217,7 +217,7 @@ int main(int argc, const char* argv[]){
         //Переводим в консервативные переменные
         EoS->to_conservative(&w, &q);
         //Считаем потоки
-        err = flows(mesh.data(), &w, &f, Riemann.get());
+        err = flows(mesh.data(), &w, &f, Riemann.get(), EoS.get(), dt);
         if(err != 0){return err;}
         //Обновляем консервативные переменные
         for(size_t i = 0; i < Np; i++){

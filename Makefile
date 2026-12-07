@@ -30,6 +30,8 @@ MODULES := \
     $(MODS)/ideal_gas.so:src/modules/eos/ideal_gas.cpp \
     $(MODS)/exact.so:src/modules/riemann/exact.cpp \
     $(MODS)/godunov.so:src/modules/flows1d/godunov.cpp \
+	$(MODS)/godunov_kolgan.so:src/modules/flows1d/godunov_kolgan.cpp \
+	$(MODS)/GKR.so:src/modules/flows1d/GKR.cpp \
     $(MODS)/zero_gradient.so:src/modules/bc1d/zero_gradient.cpp \
     $(MODS)/write_csv.so:src/modules/writers/write_csv.cpp
 

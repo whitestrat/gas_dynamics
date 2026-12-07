@@ -61,7 +61,7 @@ extern "C"{
         return 2;
     }
 
-    int flows(const double* mesh, const W* cell_walues, F* flows, RiemannSolver* riemann){
+    int flows(const double* mesh, const W* cell_walues, F* flows, RiemannSolver* riemann, EOS* EoS, double dt){
         size_t N;
         if(cell_walues->N < 6){
             return -1;
