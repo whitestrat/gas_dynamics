@@ -15,8 +15,8 @@ class Calculation:
         if(create):    
             self.path.mkdir(parents=True, exist_ok=True)
             #Создаём словарь для записи в json
-            config = {"type": task.type, "path": str(self.path.absolute())}
-            task.write_auxiliary_files(self.path) #Записываем доп файлы в папкура счёта (например ну)
+            config = {"type": task.type, "path": str(self.path.resolve())}
+            task.write_auxiliary_files(self.path) #Записываем доп файлы в папку расчёта (например ну)
             params = task.params()
             for key in params.keys():
                 config[key] = params[key]
@@ -25,7 +25,7 @@ class Calculation:
     
     def run(self):
         root = Path(__file__).resolve().parents[1]
-        executable = root / "build" / "bin" / self.task.type
+        executable = root / "build" / "tasks" / self.task.type
         config = (self.path / "config.json").resolve()
         subprocess.run([str(executable), str(config)], check=True)
         self.find_quantities_csv()

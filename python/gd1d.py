@@ -6,24 +6,21 @@ class gd1d:
     type = "gd1d"
     def __init__(self, mesh = "mesh",
                  initial_state = [lambda x: 0.1, lambda x: 0.0, lambda x: 1.0], #density, velocity, pressure
-                 boundary = {"left": {"type": "const_value",
-                                      "values": {
-                                          "density": 1.0,
-                                          "velocity": 0.0,
-                                          "pressure": 1.0
-                          }},
-                           "right": {"type": "const_value",
-                                      "values": {
-                                          "density": 1.0,
-                                          "velocity": 0.0,
-                                          "pressure": 1.0
-                          }},
+                 boundary = {"left": {"type": "zero_gradient",
+                                      "params": {}
+                                    },
+                           "right": {"type": "zero_gradient",
+                                      "params": {}
+                                    },
                         },
-                 time = {"t_end": 0.012},
+                 time = {"t_end": 0.012,
+                         "CFL": 0.5},
                  modules = {
                      "solver": "godunov",
-                     "eos": "ideal",
-                     "eos_params": {"gamma": 1.4}
+                     "eos": "ideal_gas",
+                     "eos_params": {"gamma": 1.4},
+                     "riemann_solver": "exact",
+                     "riemann_params": {},
                  }):
         mesh = Path(mesh)
         self.mesh = str(mesh.resolve())
@@ -53,10 +50,10 @@ class gd1d:
     def write_auxiliary_files(self, path):
         in_st_path = Path(path) / "initial_state.csv"
         if self.initial_state_path == None:
-            nodes = np.loadtxt(Path(self.mesh) / "nodes.csv")
+            nodes = np.loadtxt(Path(self.mesh), skiprows=1)
             centers = 0.5*(nodes[1:] + nodes[:-1])
             values = np.column_stack([quant(centers) for quant in self.initial_state])
-            np.savetxt(in_st_path, values, delimiter=',')
+            np.savetxt(in_st_path, values, header="rho,u,P", comments='', delimiter=',')
         self.initial_state_path = str(in_st_path)
     
 Problem = gd1d
