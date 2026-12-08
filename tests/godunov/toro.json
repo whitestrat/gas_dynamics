@@ -1,0 +1,85 @@
+{
+  "gamma": 1.4,
+  "cases": [
+    {
+      "test": 1,
+      "states": {
+        "left": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 1.0
+        },
+        "right": {
+          "density": 0.125,
+          "velocity": 0.0,
+          "pressure": 0.1
+        }
+      },
+      "t_end": 0.25
+    },
+    {
+      "test": 2,
+      "states": {
+        "left": {
+          "density": 1.0,
+          "velocity": -2.0,
+          "pressure": 0.4
+        },
+        "right": {
+          "density": 1.0,
+          "velocity": 2.0,
+          "pressure": 0.4
+        }
+      },
+      "t_end": 0.15
+    },
+    {
+      "test": 3,
+      "states": {
+        "left": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 1000.0
+        },
+        "right": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 0.01
+        }
+      },
+      "t_end": 0.012
+    },
+    {
+      "test": 4,
+      "states": {
+        "left": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 0.01
+        },
+        "right": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 100.0
+        }
+      },
+      "t_end": 0.035
+    },
+    {
+      "test": 5,
+      "states": {
+        "left": {
+          "density": 5.99924,
+          "velocity": 19.5975,
+          "pressure": 460.894
+        },
+        "right": {
+          "density": 5.99242,
+          "velocity": -6.19633,
+          "pressure": 46.095
+        }
+      },
+      "t_end": 0.035
+    }
+  ]
+}
