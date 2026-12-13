@@ -1,0 +1,37 @@
+#include "../../lib/data_struct.hpp"
+#include "bc1d_intf.hpp"
+#include <cstddef>
+
+class Periodic : public BC1d{
+public:    
+    void init(const vec& params) override{}
+    void fill_left(Mesh mesh, W w, size_t order) const override {
+        for(size_t i = 0; i < order; i++){
+            size_t fic = order - 1 - i;
+            size_t phys = w.N - 1 - order - i;
+            mesh.x[fic] = mesh.x[fic + 1] - (mesh.x[phys + 1] - mesh.x[phys]);
+            for(size_t j = 0; j < 3; j++){
+                w[j][fic] = w[j][phys];
+            }
+        }
+    }
+    void fill_right(Mesh mesh, W w, size_t order) const override {
+        for(size_t i = 0; i < order; i++){
+            size_t fic = w.N - order + i;
+            size_t phys = order + i;
+            mesh.x[fic+1] = mesh.x[fic]  + (mesh.x[phys + 1] - mesh.x[phys]);
+            for(size_t j = 0; j < 3; j++){
+                w[j][fic] = w[j][phys];
+            }
+        }
+    }
+};
+extern "C"{
+    BC1d* create_solver() noexcept {
+        return new Periodic();
+    }
+
+    void destroy_solver(BC1d* bc) noexcept {
+        delete bc;
+    }
+}
