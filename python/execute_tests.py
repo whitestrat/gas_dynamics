@@ -1,0 +1,337 @@
+import argparse
+import csv
+import math
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+from prepare_tests import PROFILE_FIELDS, ROOT, read_json, save_csv, write_json
+
+METRICS = ("fallbacks", "time_seconds", "riemann_calls_per_step", "flux_calls_per_step")
+COLUMNS = (
+    "test", "scheme", "N", "CFL", "directory", "status", "epsilon", "tv_exact", "tv_plus",
+    "fallbacks", "p_N", "max_error_u", "max_error_p", "time_seconds",
+    "riemann_calls_per_step", "flux_calls_per_step", "message",
+)
+
+
+def write_table(path, columns, rows):
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def read_csv(path):
+    return np.genfromtxt(path, delimiter=",", names=True, ndmin=1)
+
+
+def compare_profile(directory, n, config):
+    
+    last_layer = None
+    last_step = -1
+    
+    for path in (directory / "f_xt").glob("*.csv"):
+
+        step = int(path.stem)
+
+        if step > last_step:
+            last_step = step
+            last_layer = path
+    
+    if last_layer is None:
+        raise ValueError(f"{directory}: нет слоёв расчёта")
+
+    final = read_csv(last_layer)
+    u = final["velicity"]
+    rho, p = final["density"], final["pressure"]
+
+    x = read_csv(directory / "f_x.csv")["x"]
+    nodes = read_csv(Path(config["mesh"]))["x"]
+    centers = (nodes[:-1] + nodes[1:]) / 2
+
+    if (len(final) != n) or (len(x) != n) or not (np.allclose(x, centers, atol=1e-13, rtol=1e-12)):
+        raise ValueError("Сетка отличается от эталона")
+    
+    if np.any(rho <= 0):
+        raise ValueError("Плотность в конечном слое <= 0")
+
+    if np.any(p <= 0):
+            raise ValueError("Давление в конечном слое <= 0")
+    
+    gamma = config["modules"]["eos_params"]["gamma"]
+
+    profile = np.column_stack((x, rho, u, p, p / ((gamma - 1) * rho)))
+
+    if not np.isfinite(profile).all():
+        raise ValueError("Бесконечнае величина в профиле")
+    
+    save_csv(directory / "profile.csv", profile, ("x", *PROFILE_FIELDS))
+
+    exact = read_csv(directory / "reference.csv")
+    tv_exact = np.sum(np.abs(np.diff(exact["density"])))
+
+    return {
+        "epsilon": float(np.mean(np.abs(rho - exact["density"]))),
+        "tv_exact": float(tv_exact),
+        "tv_plus": float(np.sum(np.abs(np.diff(rho))) - tv_exact),
+        "max_error_u": float(np.max(np.abs(u - exact["velocity"]))),
+        "max_error_p": float(np.max(np.abs(p - exact["pressure"]))),
+    }
+
+
+def run_program(command, directory):
+
+    process = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, errors="replace")
+    
+    log = process.stdout + process.stderr
+    (directory / "run.log").write_text(log, encoding="utf-8")
+   
+    return process
+
+
+def run_case(root, bin_dir, run, limits):
+
+    directory = root / run["directory"]
+
+    row = {
+        "test": run["test"],
+        "scheme": run["scheme"],
+        "N": run["N"],
+        "directory": run["directory"],
+        "CFL": run.get("CFL"),
+    }
+
+    config = directory / "config.json"
+
+    try:
+        if "CFL_from" in run:
+
+            source = run["CFL_from"]
+            key = (source["test"], run["scheme"], source["N"])
+            cfl = limits[source["series"]].get(key)
+
+            row["CFL"] = cfl
+            source_config = config
+
+            if not config.is_file():
+                # cтарые прогоны хранят готовые варианты в configs
+                source_config = directory / "configs" / f"cfl{cfl}.json"
+
+            settings = read_json(source_config)
+            settings["time"]["CFL"] = cfl
+            write_json(config, settings)
+
+        program = bin_dir / run.get("executable", "gd1d")
+
+        process = run_program([str(program), str(config)], directory)
+
+        if process.returncode == 0:
+            row["status"] = "ok"
+        elif process.returncode == 2:
+            row["status"] = "breakdown"
+        else:
+            raise RuntimeError(f"{process.returncode}")
+        
+        row["message"] = process.stderr.strip()
+        
+        constants = directory / "c.csv"
+        if constants.is_file():
+            data = read_csv(constants)
+            for name in METRICS:
+                row[name] = float(data[name][0])
+
+        if row["status"] == "ok":
+            row.update(compare_profile(directory, row["N"], read_json(config)))
+
+    except (OSError, ValueError, KeyError, IndexError, RuntimeError) as error:
+        row.update(status="error", message=str(error))
+        print(f"  {row['directory']}: {error}", flush=True)
+    
+    return row
+
+
+def run_checks(folder, program):
+
+    row = {"test": program.name, "status": "ok", "message": ""}
+
+    try:
+        process = run_program([str(program)], folder)
+
+        print(process.stdout + process.stderr, end="", flush=True)
+
+        if process.returncode:
+            row.update(status="failed", message=f"{process.returncode}")
+
+    except OSError as error:
+        row.update(status="failed", message=str(error))
+
+    write_json(folder / "result.json", row)
+    return row
+
+
+def add_orders(rows):
+    
+    errors = {}
+    
+    for row in rows:
+        if row["status"] == "ok":
+            key = (row["test"], row["scheme"], row["CFL"], row["N"])
+            errors[key] = row["epsilon"]
+    
+    for row in rows:
+        key = (row["test"], row["scheme"], row["CFL"], 2 * row["N"])
+        
+        coarse = row.get("epsilon", 0) # ошибка по плотности на сетке N
+        fine = errors.get(key, 0) # ошибка по плотности на сетке 2N
+        
+        if coarse > 0 and fine > 0:
+            row["p_N"] = math.log2(coarse / fine)
+
+
+def write_cfl_table(path, runs):
+    
+    cfl_values = set() # инициализация множества
+    table = {}
+    
+    for run in runs:
+        test, cfl = run["test"], run["CFL"]
+        cfl_values.add(cfl)
+        
+        if test not in table:
+            table[test] = {}
+        
+        value = run["status"]
+        
+        if value == "ok":
+            value = f"{run['epsilon']:.8g} | {run['tv_plus']:.8g} | {run.get('fallbacks', '')}"
+        
+        table[test][cfl] = value
+
+    columns = ["test"]
+    for cfl in sorted(cfl_values):
+        columns.append(f"CFL={cfl:g}")
+
+    rows = []
+    
+    for test, values in table.items():
+        row = {"test": test}
+        for cfl, value in values.items():
+            row[f"CFL={cfl:g}"] = value
+        rows.append(row)
+    
+    write_table(path, columns, rows)
+
+
+def summarize_cfl(folder, rows, settings):
+    
+    limits = {}
+    groups = {}
+    
+    for row in rows:
+        
+        test, scheme, n, cfl = row["test"], row["scheme"], row["N"], row["CFL"]
+        group = (scheme, n)
+        
+        if group not in groups:
+            groups[group] = []
+        groups[group].append(row)
+
+        if test not in settings["limit_tests"]:
+            continue
+        
+        key = (test, scheme, n)
+        if key not in limits:
+            limits[key] = None
+
+        if row["status"] == "ok":
+            tolerance = settings["tv_tolerance"] * row["tv_exact"]
+            if row["tv_plus"] <= tolerance and (limits[key] is None or cfl > limits[key]):
+                limits[key] = cfl
+
+    chosen = []
+
+    for (test, scheme, n), cfl in sorted(limits.items()):
+        
+        chosen.append(dict(test=test, scheme=scheme, N=n, CFLmax=cfl))
+        
+        label = "не найден"
+        if cfl is not None:
+            label = str(cfl)
+        
+        print(f"  {test}, {scheme}, N={n}: CFLmax {label}")
+    
+    write_table(folder / "cfl_limits.csv", ("test", "scheme", "N", "CFLmax"), chosen)
+    
+    for (scheme, n), runs in groups.items():
+        write_cfl_table(folder / f"{scheme}_n{n}.csv", runs)
+    
+    return limits
+
+
+def execute(root):
+
+    manifest = read_json(root / "manifest.json")
+    limits = {}
+    bin_dir = Path(manifest["bin_dir"])
+
+    for plan in manifest["series"]:
+
+        name, settings = plan["name"], plan["settings"]
+        kind = settings["kind"]
+        folder = root / name
+
+        print(f"{name}: запуск серии.", flush=True)
+
+        if kind == "checks":
+            result = run_checks(folder, bin_dir / settings["executable"])
+            rows = [result]
+            columns = result.keys()
+        else:
+            columns = COLUMNS
+            rows = []
+
+            for run in plan["runs"]:
+                row = run_case(root, bin_dir, run, limits)
+                rows.append(row)
+
+
+            if kind == "cfl":
+                limits[name] = summarize_cfl(folder, rows, settings)
+            
+            elif kind == "convergence":
+                add_orders(rows)
+
+            for row in rows:
+                write_json(root / row["directory"] / "result.json", row)
+
+        summary_path = folder / "summary.csv"
+        write_table(summary_path, columns, rows)
+
+        counts = {}
+
+        for row in rows:
+            status = row["status"]
+            counts[status] = counts.get(status, 0) + 1
+
+        summary = []
+
+        for status, count in sorted(counts.items()):
+            summary.append(f"{status}={count}")
+
+        print(f"{name}: {', '.join(summary)}. Таблица {summary_path}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--run-dir", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        execute(args.run_dir.resolve())
+    except (OSError, ValueError, KeyError) as error:
+        parser.exit(2, f"Выполнение тестов: {error}\n")
+
+
+if __name__ == "__main__":
+    main()
