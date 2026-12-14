@@ -14,7 +14,8 @@ class gd1d:
                                     },
                         },
                  time = {"t_end": 0.012,
-                         "CFL": 0.5},
+                         "CFL": 0.5,
+                        "out_time_interval": 0.01},
                  modules = {
                      "solver": "godunov",
                      "eos": "ideal_gas",

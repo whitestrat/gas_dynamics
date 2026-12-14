@@ -168,6 +168,7 @@ public:
 
     void remember(double t, const std::vector<WriterValue>& values) override {
         check_open();
+        step++;
         auto names = get_names(values);
         names.insert(names.begin(), "t");
         if (time_names_.empty()) {
@@ -186,7 +187,7 @@ public:
         }
     }
 
-    void write_layer(std::size_t step, std::size_t rows,
+    void write_layer(std::size_t rows,
                      const std::vector<WriterColumn>& columns) override {
         check_open();
         if (layer_count_ == time_rows_.size()) {

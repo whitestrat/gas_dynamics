@@ -1,4 +1,4 @@
-#include "scheme_intf.hpp"
+#include "solver_intf.hpp"
 #include <cmath>
 #include "lib/linear_reconstruction.hpp"
 
@@ -8,7 +8,8 @@ class GodunovKolganSolver : public Solver{
     EOS* EoS;
     RiemannSolver* Riem;
 
-    OperationInfo* info;
+    Writer* writer;
+    TimeManager* tm;
 
     BC1d* bc_left;
     BC1d* bc_right;
@@ -34,19 +35,29 @@ class GodunovKolganSolver : public Solver{
     Container tilde_w_container;
     W tilde_w;
 
+    vec a;
+
+    std::vector<WriterColumn> time_layer;
+
     size_t N;
 public:
     size_t order; 
     void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
-        BC1d* _bc_left, BC1d* _bc_right, OperationInfo* _info) override {
-
-            double init_t_start;
+        BC1d* _bc_left, BC1d* _bc_right, Writer* _writer, TimeManager* _tm;) override {
             mesh = _mesh; w = _state;
-            EoS = _EoS; Riem = _Riem; info = _info;
+            EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
             N = w.N; order = 2;
 
+            time_layer = std::vector<WriterColumn>{
+                WriterColumn{"density", w.rho+order}, 
+                WriterColumn{"velicity", w.u+order},
+                WriterColumn{"pressure", w.P+order}
+            };
+
             //Выделяем память под вспомогательные массивы
+            a = vec(N-2*order);
+
             slopes_container.alocate(N-2*(order-1));
             sl.link(slopes_container);
 
@@ -77,17 +88,20 @@ public:
             for(size_t i = 0; i < N-1; i++){
                 delta_centers[i] = 0.5*(mesh.x[i+2] - mesh.x[i]);
             }
-            double init_t_finish;
-            info.init_t(init_t_finish-init_t_start);
         }
 
-    void advance(double dt) override {
+    void advance(double CFL) override {
+
+        EoS->sound_speed(w.shift(order), a);
+        double dt = tm->dt(w.shift(order), a, mesh.shift(order), CFL);
+
         //Применяем граничные условия
-        double step_t_start;
         bc_left->fill(mesh, w, order);
         bc_right->fill(mesh, w, order);
         //Линейная реконструкция
+        auto t0 = tm->now();
         slopes(w, delta_centers, sl);
+        auto t1 = tm->now();
         reconstruct_values(w.shift(1), sl, delta_x.data()+1, wl, wr);
 
         //Потоки через значения на границах
@@ -107,17 +121,19 @@ public:
                             - (wr.P[i] + wr.rho[i] * Er[i])*wr.u[i]);
         }
         EoS->to_primitive(q, tilde_w);
+        
         //Получаем состоние на полушаге
         for(size_t i = 0; i < N-2*(order-1); i++){
             for(size_t j = 0; j < 3; j++){
                 tilde_w[j][i] = 0.5*(tilde_w[j][i] + w[j][i+1]);
             }
         }
+        auto t2 = tm->now();
         reconstruct_values(tilde_w, sl, delta_x.data()+1, wl, wr);
-
+        auto t3 = tm->now();
         //Потоки
         Riem -> flux_S0(wr-1, wl+1, f)
-
+        auto t4 = tm->now();
         //Обновление только физических ячеек
         EoS->to_conservative(w.shift(order-1), q);
         Q q_tmp = q.shift(1);
@@ -127,7 +143,7 @@ public:
             }
         }
         EoS->to_primitive(q_tmp, w.shift(order));
-
+        auto t5 = tm->now();
         //Проверка
         for(size_t i = order; i < N-order; i++){
             if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0){
@@ -137,7 +153,15 @@ public:
                 throw std::runtime_error("invalid pressure value in cell: " + std::to_string(i));
             }
         }
-        double step_t_finish;
-        info.step_time(step_t_finish - step_t_start);
+        if(tm->should_write()){
+            std::vector<WriterValue> f_t{
+                {"reconstruct_time", tm->to_ms(t1 - t0) + tm->to_ms(t3-t2)},
+                {"predictor_time", tm->to_ms(t2-t1)},
+                {"riem_time", tm->to_ms(t4 - t3)},
+                {"update_time", tm->to_ms(t5-t4)}
+            };
+            writer->remember(tm->time(), f_t);
+            writer->write_layer(w.N-2*order, time_layer);
+        }
     }
 };

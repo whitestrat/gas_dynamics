@@ -7,6 +7,7 @@
 #include "../lib/nlohmann_json.hpp"
 #include "../lib/rapidcsv.h"
 #include "../lib/module_loader.hpp"
+#include "../lib/time_manager.hpp"
 
 #include "../modules/eos/eos_intf.hpp"
 #include "../modules/riemann/riemann_intf.hpp"
@@ -18,19 +19,8 @@ using json = nlohmann::json;
 
 constexpr const char* TASK_TYPE = "gd1d";
 constexpr const double BIG_NUMBER = 1e20;
-constexpr const double SMALL_NUMBER = 1e-6;
 
-double delta_t(W w, vec& a, Mesh mesh, double CFL){
-    double dt = BIG_NUMBER;
-    double probe = 0.0;
-    for(size_t i = 0; i < w.N; i++){
-        probe = (mesh[i+1] - mesh[i])/(std::abs(w->u[i]) + a[i]);
-        if(probe < dt){
-            dt = probe;
-        }
-    }
-    return dt*CFL;
-}
+
 
 int main(int argc, const char* argv[]){
 
@@ -66,8 +56,14 @@ int main(int argc, const char* argv[]){
     vec lb_params;
     std::string right_boundary_type;
     vec rb_params;
+
     double t_end;
     double CFL;
+    bool out_by_time = false;
+    bool out_by_step = true;
+    double out_time_interval;
+    size_t out_step_interval = 1;
+
     std::string riemann_solver_name;
     vec riemann_params;
     std::string solver_name;
@@ -96,6 +92,16 @@ int main(int argc, const char* argv[]){
 
         t_end = config["time"]["t_end"].get<double>();
         CFL = config["time"]["CFL"].get<double>();
+        if(config["time"].contains("out_time_interval")){
+            out_by_step = false;
+            out_by_time = true;
+            out_step_interval = config["time"]["out_time_interval"].get<double>();
+        }
+        if(config["time"].contains("out_step_interval")){
+            out_by_step = true;
+            out_by_time = false;
+            out_step_interval = config["time"]["out_step_interval"].get<size_t>();
+        }
 
         solver_name = config["modules"]["solver"];
         eos_name = config["modules"]["eos"];
@@ -141,10 +147,23 @@ int main(int argc, const char* argv[]){
     auto info = ModuleLoader::import_class<info_intf::Class>(
         solver_name+".so", info_intf::create_f_name, info_intf::delete_f_name);
     //Запись данных
-    auto Writer = ModuleLoader::import_class<writer_intf::Class>(
+    auto writer = ModuleLoader::import_class<writer_intf::Class>(
         "write_csv.so", writer_intf::create_f_name,
          writer_intf::delete_f_name);
-    Writer->open(out_path);
+    writer->open(out_path);
+
+    TimeManager tm;
+    if(out_by_time){
+        tm.init(t_end, out_time_interval);
+    }
+    if(out_by_step){
+        tm.init(t_end, out_step_interval);
+    }
+    if(!(out_by_step || out_by_time)){
+        throw std::runtime_error("Invalid write interval");
+    }
+
+
 
     //Чтение сетки и начальных условий
     rapidcsv::Document mesh_file(mesh_path);
@@ -157,7 +176,7 @@ int main(int argc, const char* argv[]){
 
     
     //Создаём фиктивные ячейки
-    size_t n_fic = solver.order;
+    size_t n_fic = solver->order;
     size_t Np = rho_0.size(); // Число физических ячеек
     size_t N = Np + 2*n_fic; // Число всех ячеек
     vec mesh_data(N+1);
@@ -176,29 +195,14 @@ int main(int argc, const char* argv[]){
         w.u[i+n_fic] = u_0[i];
         w.P[i+n_fic] = P_0[i];
     }
-
-
-    solver -> init(mesh, w, EoS.get(), Riem.get(), bc_left.get(), bc_right.get(), info.get());
-    double t = 0.0;
+    solver -> init(mesh, w, EoS.get(), Riem.get(), bc_left.get(), bc_right.get(), writer.get(), &tm);
     double dt = 0.0;
-    vec a(N-2*n_fic);
-    std::vector<WriterColumn> time_layer{WriterColumn{"density", w.rho+n_fic}, 
-    WriterColumn{"velicity", w.u+n_fic}, WriterColumn{"pressure", w.P+n_fic}};
-    size_t step = 0;
+    
     //Цикл расчёта и записи
-    while(t < t_end){
-        EoS->sound_speed(w.shift(n_fic), a);
-        dt = delta_t(w.shift(n_fic), a, mesh.shift(n_fic), CFL);
-        if(dt > t_end - t){
-            dt = t_end - t;
-        }
-        solver->advance(dt);
-        t += dt;
-        step++;
-        //Запись
-        Writer->remember(t);
-        Writer->write_layer(step, Np, time_layer);
+    while(tm.continue_calc()){
+        solver->advance(CFL);
     }
-    Writer->write();
+    //Запись в файлы
+    writer->write();
     return 0;
 }

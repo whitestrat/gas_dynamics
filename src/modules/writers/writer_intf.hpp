@@ -13,10 +13,12 @@ struct WriterValue {
 struct WriterColumn {
     std::string_view name;
     const double* data;
+    size_t N;
 };
 
 class Writer {
 public:
+    size_t step; //Должны считать сколько раз записали
     virtual ~Writer() = default;
 
     // Папка расчёта, в которой лежит config.json.
@@ -29,8 +31,8 @@ public:
     virtual void remember(double t, const std::vector<WriterValue>& values = {}) = 0;
 
     // Читаем rows элементов из каждого массива только во время вызова.
-    virtual void write_layer(std::size_t step, std::size_t rows,
-                             const std::vector<WriterColumn>& columns) = 0;
+    //rows - можно считать фиксированным и хранить в WriterColumn
+    virtual void write_layer(std::size_t rows, const std::vector<WriterColumn>& columns) = 0;
 
     // В конце расчёта сохраняем накопленную таблицу f_t.csv.
     virtual void write() = 0;
