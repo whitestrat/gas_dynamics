@@ -36,7 +36,7 @@ void write_row(std::ostream& out, const std::vector<double>& row) {
     out << '\n';
 }
 
-// Сначала пишем во временный файл, затем даём ему имя CSV
+// Сначала пишем во временный файл, затем даём ему имя CSV.
 template <typename WriteRows>
 void save_csv(const fs::path& path, const std::vector<std::string>& names,
               WriteRows write_rows) {
@@ -67,7 +67,7 @@ void save_csv(const fs::path& path, const std::vector<std::string>& names,
     }
 }
 
-// Пишем массивы построчно без копирования данных решателя
+// Пишем массивы построчно, без копирования данных решателя.
 void save_columns(const fs::path& path, const std::vector<std::string>& names,
                   std::size_t rows, const std::vector<WriterColumn>& columns) {
     if (rows == 0 || columns.empty()) {
@@ -107,7 +107,7 @@ class CsvWriter : public Writer {
         }
     }
 
-    // Python ищет величину по имени среди всех таблиц
+    // Python ищет величину по имени среди всех таблиц.
     void check_new_names(const std::vector<std::string>& names) const {
         std::set<std::string> used;
         for (const auto* table : {&constant_names_, &space_names_, &time_names_, &layer_names_}) {
@@ -128,7 +128,7 @@ public:
         auto path = fs::absolute(directory);
         fs::create_directories(path);
 
-        // Создаём f_xt один раз, чтобы не смешивать результаты разных запусков
+        // Создаём f_xt один раз, чтобы не смешивать результаты разных запусков.
         if (fs::exists(fs::symlink_status(path / "c.csv")) ||
             fs::exists(fs::symlink_status(path / "f_x.csv")) ||
             fs::exists(fs::symlink_status(path / "f_t.csv")) ||
@@ -168,6 +168,7 @@ public:
 
     void remember(double t, const std::vector<WriterValue>& values) override {
         check_open();
+        step++;
         auto names = get_names(values);
         names.insert(names.begin(), "t");
         if (time_names_.empty()) {
@@ -186,7 +187,7 @@ public:
         }
     }
 
-    void write_layer(std::size_t step, std::size_t rows,
+    void write_layer(std::size_t rows,
                      const std::vector<WriterColumn>& columns) override {
         check_open();
         if (layer_count_ == time_rows_.size()) {
@@ -233,9 +234,7 @@ public:
     }
 };
 
-}
-
-
+} // namespace
 
 extern "C" {
 

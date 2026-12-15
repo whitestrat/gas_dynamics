@@ -189,6 +189,43 @@ def plot_errors(path, rows, kind):
     save_plot(fig, path)
 
 
+def plot_step_times(folder, rows):
+
+    grids = {}
+    for row in rows:
+        if row.get("steps") and float(row["steps"]) > 0:
+            n = row["N"]
+            if n not in grids:
+                grids[n] = []
+            grids[n].append(row)
+
+    labels = {
+        "step_setup_seconds": "Подготовка шага",
+        "reconstruction_seconds": "Реконструкция",
+        "predictor_seconds": "Предиктор",
+        "riemann_seconds": "Решатель Римана",
+        "update_seconds": "Обновление",
+    }
+
+    for n, group in grids.items():
+        names = []
+        for row in group:
+            names.append(f"{row['scheme']}, CFL={float(row['CFL']):g}")
+
+        fig, ax = plt.subplots()
+        bottom = np.zeros(len(group))
+        for field, label in labels.items():
+            times = []
+            for row in group:
+                times.append(1000 * float(row[field]) / float(row["steps"]))
+            ax.bar(names, times, bottom=bottom, label=label)
+            bottom += times
+
+        ax.set(title=f"N={n}", ylabel="Время этапа на шаг, мс")
+        ax.legend()
+        save_plot(fig, folder / f"step_times_n{n}.png")
+
+
 def plot(root):
 
     manifest = read_json(root / "manifest.json")
@@ -232,6 +269,8 @@ def plot(root):
                 plot_profile_errors(plots, exact, profiles, columns, f"profile_n{n}", f"N={n}")
             else:
                 plot_errors(plots / "error.png", group, kind)
+                if kind == "timing":
+                    plot_step_times(plots, group)
 
     print(f"Графики сохранены в каталогах plots внутри {root}")
 

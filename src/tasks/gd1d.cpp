@@ -1,39 +1,28 @@
 //Одномерный газодинамический решатель, работает по методу Годунова и его модификаций
-#include <algorithm>
-#include <chrono>
-#include <cmath>
 #include <iostream>
 #include <fstream>
 #include <string>
 #include <exception>
+#include <cmath>
+#include <limits>
 
 #include "../lib/nlohmann_json.hpp"
 #include "../lib/rapidcsv.h"
 #include "../lib/module_loader.hpp"
+#include "../lib/time_manager.hpp"
 
 #include "../modules/eos/eos_intf.hpp"
 #include "../modules/riemann/riemann_intf.hpp"
-#include "../modules/flows1d/flows1d_intf.hpp"
+#include "../modules/schemes1d/solver_intf.hpp"
 #include "../modules/bc1d/bc1d_intf.hpp"
 #include "../modules/writers/writer_intf.hpp"
 
 using json = nlohmann::json;
 
 constexpr const char* TASK_TYPE = "gd1d";
-constexpr const double BIG_NUMBER = 1e20;
 constexpr int BREAKDOWN = 2;
 
-double delta_t(W* w, std::vector<double>& a, std::vector<double>& mesh, double CFL){
-    double dt = BIG_NUMBER;
-    double probe = 0.0;
-    for(size_t i = 0; i < w->N; i++){
-        probe = (mesh[i+1] - mesh[i])/(std::abs(w->u[i]) + a[i]);
-        if(probe < dt){
-            dt = probe;
-        }
-    }
-    return dt*CFL;
-}
+
 
 int main(int argc, const char* argv[]){
 
@@ -54,10 +43,10 @@ int main(int argc, const char* argv[]){
     try{
         config_file >> config;
     }catch(const json::parse_error& e){
-        std::cerr << e.what() << std::endl;   
+        std::cerr << e.what() << std::endl;
         return 1;
     }catch(const std::exception& e){
-        std::cerr << e.what() << std::endl; 
+        std::cerr << e.what() << std::endl;
         return 1;
     }
 
@@ -66,17 +55,22 @@ int main(int argc, const char* argv[]){
     std::string mesh_path;
     std::string initial_state_path;
     std::string left_boundary_type;
-    std::vector<double> lb_params;
+    vec lb_params;
     std::string right_boundary_type;
-    std::vector<double> rb_params;
+    vec rb_params;
+
     double t_end;
     double CFL;
-    bool save_steps;
+    bool out_by_time = false;
+    bool out_by_step = true;
+    double out_time_interval = 0.0;
+    size_t out_step_interval = 1;
+
     std::string riemann_solver_name;
-    std::vector<double> riemann_params;
+    vec riemann_params;
     std::string solver_name;
     std::string eos_name;
-    std::vector<double> eos_params;
+    vec eos_params;
     try{
         if(TASK_TYPE != config["type"]){
             std::cerr << "wrong task type" << std::endl;
@@ -100,7 +94,18 @@ int main(int argc, const char* argv[]){
 
         t_end = config["time"]["t_end"].get<double>();
         CFL = config["time"]["CFL"].get<double>();
-        save_steps = config["time"].value("save_steps", true);
+        if(config["time"].contains("out_time_interval")){
+            out_by_step = false;
+            out_by_time = true;
+            out_time_interval = config["time"]["out_time_interval"].get<double>();
+        }
+        if(config["time"].contains("out_step_interval")){
+            out_by_step = true;
+            out_by_time = false;
+            out_step_interval = config["time"]["out_step_interval"].get<size_t>();
+        } else if (!out_by_time && !config["time"].value("save_steps", true)) {
+            out_step_interval = std::numeric_limits<size_t>::max();
+        }
 
         solver_name = config["modules"]["solver"];
         eos_name = config["modules"]["eos"];
@@ -112,192 +117,143 @@ int main(int argc, const char* argv[]){
             riemann_params.push_back(x.get<double>());
         }
 
-        
+
 
     }catch(const json::exception& e){
         std::cerr << e.what() << std::endl;
         return 1;
     }catch(const std::exception& e){
-        std::cerr << e.what() << std::endl; 
+        std::cerr << e.what() << std::endl;
         return 1;
     }
 
-    if (!std::isfinite(t_end) || t_end <= 0.0 || !std::isfinite(CFL) || CFL <= 0.0) {
-        std::cerr << "Время и CFL должны быть положительными числами.\n";
-        return 1;
-    }
-
-    //Импорт модулей
-    //Уравнение состояния
-    auto EoS = ModuleLoader::import_class<eos_intf::Class>(
+    try {
+        //Импорт модулей
+        //Уравнение состояния
+        auto EoS = ModuleLoader::import_class<eos_intf::Class>(
             eos_name+".so", eos_intf::create_f_name, eos_intf::delete_f_name,
-            eos_params.data(), eos_params.size()
-    );
-    //Решатель Римана
-    auto create_riemann = ModuleLoader::import<create_solver_f>(
-        riemann_solver_name+".so", riemann_interface::create_f_name
-    );
-    auto delete_riemann = ModuleLoader::import<delete_solver_f>(
-        riemann_solver_name+".so", riemann_interface::delete_f_name
-    );
-    auto solver = create_riemann(EoS.get(), riemann_params.data(), riemann_params.size());
-    std::unique_ptr<RiemannSolver, delete_solver_f> Riemann(solver, delete_riemann);
-    //Порядок схемы
-    auto order = ModuleLoader::import<flows1d_intf::order_func>(
-        solver_name+".so", flows1d_intf::order
-    );
-    size_t n_fic = order(); // Число фиктивных ячеек с одной стороны
-    //Схема
-    auto flows = ModuleLoader::import<flows1d_intf::flows_func>(
-        solver_name+".so", flows1d_intf::flows_func_name
-    );
-    auto fallback_count = ModuleLoader::import_optional<flows1d_intf::fallback_count_func>(
-        solver_name + ".so", flows1d_intf::fallback_count
-    );
-    //Граничные условия
-    auto boundary_left = ModuleLoader::import<bc1d_intf::boundary>(
-        left_boundary_type+".so", bc1d_intf::lb_func_name
-    );
-    auto boundary_right = ModuleLoader::import<bc1d_intf::boundary>(
-        right_boundary_type+".so", bc1d_intf::rb_func_name
-    );
-    //Запись данных
-    auto create_writer = ModuleLoader::import<Writer* (*)()>(
-        "write_csv.so", writer_interface::create_f_name);
-    auto destroy_writer = ModuleLoader::import<void (*)(Writer*)>(
-        "write_csv.so", writer_interface::delete_f_name);
-    std::unique_ptr<Writer, void (*)(Writer*)> Writer(create_writer(), destroy_writer);
-    if (!Writer) throw std::runtime_error("writer constructor failed");
-    Writer->open(out_path);
+            eos_params.data(), eos_params.size());
+        //Решатель Римана
+        const auto riemann_module = riemann_solver_name + ".so";
+        auto create_riemann = ModuleLoader::import<create_solver_f>(
+            riemann_module, riemann_interface::create_f_name);
+        auto destroy_riemann = ModuleLoader::import<delete_solver_f>(
+            riemann_module, riemann_interface::delete_f_name);
+        std::unique_ptr<RiemannSolver, delete_solver_f> Riem(
+            create_riemann(EoS.get(), riemann_params.data(), riemann_params.size()), destroy_riemann);
+        if (!Riem) throw std::runtime_error("Не удалось создать решатель Римана.");
+        //Граничные условия
+        auto bc_left = ModuleLoader::import_class<bc1d_intf::Class>(
+            left_boundary_type+".so", bc1d_intf::create_f_name, bc1d_intf::delete_f_name
+        );
+        auto bc_right = ModuleLoader::import_class<bc1d_intf::Class>(
+            right_boundary_type+".so", bc1d_intf::create_f_name, bc1d_intf::delete_f_name
+        );
+        bc_left -> init(lb_params);
+        bc_right -> init(rb_params);
+        //Схема
+        auto solver = ModuleLoader::import_class<solver_intf::Class>(
+            solver_name+".so", solver_intf::create_f_name, solver_intf::delete_f_name);
+        //Запись данных
+        auto writer = ModuleLoader::import_class<writer_intf::Class>(
+            "write_csv.so", writer_intf::create_f_name,
+             writer_intf::delete_f_name);
+        writer->open(out_path);
 
-    //Чтение сетки и начальных условий
-    rapidcsv::Document mesh_file(mesh_path);
-    std::vector<double> mesh_0 = mesh_file.GetColumn<double>("x");
+        TimeManager tm;
+        if(out_by_time){
+            tm.init(t_end, out_time_interval);
+        }
+        if(out_by_step){
+            tm.init(t_end, out_step_interval);
+        }
+        if(!(out_by_step || out_by_time)){
+            throw std::runtime_error("Invalid write interval");
+        }
 
-    rapidcsv::Document initial_state_file(initial_state_path);
-    std::vector<double> rho_0 = initial_state_file.GetColumn<double>("rho");
-    std::vector<double> u_0 = initial_state_file.GetColumn<double>("u");
-    std::vector<double> P_0 = initial_state_file.GetColumn<double>("P");
 
-    size_t Np = rho_0.size(); // Число физических ячеек
-    if (Np < n_fic || mesh_0.size() != Np + 1 || u_0.size() != Np || P_0.size() != Np) {
-        std::cerr << "Размеры сетки и начальных данных не совпадают.\n";
-        return 1;
-    }
-    size_t N = Np + 2*n_fic; // Число всех ячеек
 
-    //Создаём фиктивные ячейки
-    std::vector<double> mesh(N+1);
-    std::vector<double> rho(N);
-    std::vector<double> u(N);
-    std::vector<double> P(N);
-    for(size_t i = 0; i < mesh_0.size(); i++){
-        mesh[i+n_fic] = mesh_0[i];
-    }
-    for(size_t i = 0; i < rho_0.size(); i++){
-        rho[i+n_fic] = rho_0[i];
-        u[i+n_fic] = u_0[i];
-        P[i+n_fic] = P_0[i];
-    }
-    W w{rho.data(), u.data(), P.data(), N};
+        //Чтение сетки и начальных условий
+        rapidcsv::Document mesh_file(mesh_path);
+        vec mesh_0 = mesh_file.GetColumn<double>("x");
 
-    //Контейнер для потоков
-    std::vector<double> F_m(Np+1); //число физических граней
-    std::vector<double> F_imp(Np+1);
-    std::vector<double> F_e(Np+1);
-    F f{F_m.data(), F_imp.data(), F_e.data(), Np+1};
+        rapidcsv::Document initial_state_file(initial_state_path);
+        vec rho_0 = initial_state_file.GetColumn<double>("rho");
+        vec u_0 = initial_state_file.GetColumn<double>("u");
+        vec P_0 = initial_state_file.GetColumn<double>("P");
 
-    //Контейнер для консервативной формы
-    std::vector<double> q1(N);
-    std::vector<double> q2(N);
-    std::vector<double> q3(N);
-    Q q{q1.data(), q2.data(), q3.data(), N};
 
-    double t = 0.0;
-    std::size_t step = 0;
-    std::vector<double> a(N);
-    std::vector<double> centers(Np);
-    for (std::size_t i = 0; i < Np; ++i) {
-        centers[i] = 0.5 * (mesh_0[i] + mesh_0[i + 1]);
-    }
-    W physical{w.rho + n_fic, w.u + n_fic, w.P + n_fic, Np};
-    const std::vector<WriterColumn> time_layer{
-        {"density", physical.rho}, {"velicity", physical.u}, {"pressure", physical.P},
-    };
-    Writer->write_space(Np, {{"x", centers.data()}});
-
-    using Clock = std::chrono::steady_clock;
-    std::chrono::duration<double> elapsed{};
-    const auto write_diagnostics = [&] {
-        const double replacements = fallback_count ? static_cast<double>(fallback_count()) : 0.0;
-        Writer->write_constants({
-            {"fallbacks", replacements},
-            {"time_seconds", elapsed.count()},
-            {"riemann_calls_per_step", static_cast<double>(f.N)},
-            {"flux_calls_per_step", solver_name == "gkr" ? 2.0 * (Np + 2) : 0.0},
-        });
-    };
-    const auto valid_state = [&] {
-        for (std::size_t i = 0; i < Np; ++i) {
-            if (!(physical.rho[i] > 0.0) || !(physical.P[i] > 0.0) ||
-                !std::isfinite(physical.rho[i]) || !std::isfinite(physical.P[i]) ||
-                !std::isfinite(physical.u[i])) {
-                return false;
+        //Создаём фиктивные ячейки
+        size_t n_fic = solver->order;
+        size_t Np = rho_0.size(); // Число физических ячеек
+        if (Np < n_fic || mesh_0.size() != Np + 1 || u_0.size() != Np || P_0.size() != Np) {
+            throw std::invalid_argument("Размеры сетки и начальных данных не совпадают.");
+        }
+        if (!std::isfinite(CFL) || CFL <= 0.0) {
+            throw std::invalid_argument("CFL должно быть положительным числом.");
+        }
+        for (size_t i = 0; i < Np; ++i) {
+            if (!(mesh_0[i + 1] > mesh_0[i]) || !std::isfinite(mesh_0[i + 1]) ||
+                !std::isfinite(mesh_0[i]) || !std::isfinite(u_0[i]) ||
+                !(rho_0[i] > 0.0) || !(P_0[i] > 0.0) ||
+                !std::isfinite(rho_0[i]) || !std::isfinite(P_0[i])) {
+                throw std::invalid_argument("Некорректная сетка или начальное состояние.");
             }
         }
-        return true;
-    };
-    if (!valid_state()) {
-        std::cerr << "Некорректное начальное состояние.\n";
+        size_t N = Np + 2*n_fic; // Число всех ячеек
+        vec mesh_data(N+1);
+
+        Container states;
+        W w;
+        states.alocate(N);
+        w.link(states);
+        for(size_t i = 0; i < mesh_0.size(); i++){
+            mesh_data[i+n_fic] = mesh_0[i];
+        }
+        Mesh mesh{mesh_data.data(), mesh_data.size()};
+
+        for(size_t i = 0; i < rho_0.size(); i++){
+            w.rho[i+n_fic] = rho_0[i];
+            w.u[i+n_fic] = u_0[i];
+            w.P[i+n_fic] = P_0[i];
+        }
+        bc_left->fill_left(mesh, w, n_fic);
+        bc_right->fill_right(mesh, w, n_fic);
+        solver->init(mesh, w, EoS.get(), Riem.get(), bc_left.get(), bc_right.get(), writer.get(), &tm);
+
+        vec centers(Np);
+        for (size_t i = 0; i < Np; ++i) {
+            centers[i] = 0.5 * (mesh_0[i] + mesh_0[i + 1]);
+        }
+        writer->write_space(Np, {{"x", centers.data()}});
+
+        int status = 0;
+        try {
+            while (tm.continue_calc()) {
+                solver->advance(CFL);
+            }
+        } catch (const NumericalBreakdown& error) {
+            std::cerr << "Разрушение расчёта при t=" << tm.time() << ": " << error.what() << '\n';
+            status = BREAKDOWN;
+        }
+
+        const auto& ms = solver->total_ms;
+        writer->write_constants({
+            {"fallbacks", static_cast<double>(solver->fallbacks)},
+            {"time_seconds", (ms.setup + ms.reconstruction + ms.predictor + ms.riemann + ms.update) / 1000},
+            {"riemann_calls_per_step", static_cast<double>(Np + 1)},
+            {"flux_calls_per_step", solver_name == "gkr" ? 2.0 * (Np + 2) : 0.0},
+            {"steps", static_cast<double>(solver->steps)},
+            {"step_setup_seconds", ms.setup / 1000},
+            {"reconstruction_seconds", ms.reconstruction / 1000},
+            {"predictor_seconds", ms.predictor / 1000},
+            {"riemann_seconds", ms.riemann / 1000},
+            {"update_seconds", ms.update / 1000},
+        });
+        writer->write();
+        return status;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
         return 1;
     }
-
-    while (t < t_end) {
-        const auto started = Clock::now();
-        boundary_left(mesh.data(), &w, n_fic, lb_params.data(), lb_params.size());
-        boundary_right(mesh.data(), &w, n_fic, rb_params.data(), rb_params.size());
-
-        const int sound_status = EoS->sound_speed(&w, a.data());
-        const double proposed_dt = delta_t(&w, a, mesh, CFL);
-        const double remaining = t_end - t;
-        const double dt = std::min(proposed_dt, remaining);
-        const bool last_step = proposed_dt >= remaining;
-        const bool can_step = sound_status == 0 && std::isfinite(dt) && dt > 0.0 && t + dt > t;
-        const bool have_flux = can_step && EoS->to_conservative(&w, &q) == 0 &&
-                               flows(mesh.data(), &w, &f, Riemann.get(), EoS.get(), dt) == 0;
-        if (!have_flux) {
-            elapsed += Clock::now() - started;
-            write_diagnostics();
-            std::cerr << "Разрушение расчёта при t=" << t << ": шаг или поток недопустим.\n";
-            return BREAKDOWN;
-        }
-
-        for (std::size_t i = 0; i < Np; ++i) {
-            const std::size_t cell = i + n_fic;
-            const double scale = dt / (mesh[cell + 1] - mesh[cell]);
-            q.rho[cell] += scale * (f.F_m[i] - f.F_m[i + 1]);
-            q.rho_u[cell] += scale * (f.F_imp[i] - f.F_imp[i + 1]);
-            q.rho_e[cell] += scale * (f.F_e[i] - f.F_e[i + 1]);
-        }
-        const int primitive_status = EoS->to_primitive(&q, &w);
-        const bool valid = primitive_status == 0 && valid_state();
-        elapsed += Clock::now() - started;
-        if (!valid) {
-            write_diagnostics();
-            std::cerr << "Разрушение расчёта при t=" << t + dt
-                      << ": плотность, давление или скорость недопустимы.\n";
-            return BREAKDOWN;
-        }
-
-        t = last_step ? t_end : t + dt;
-        ++step;
-        if (save_steps || last_step) {
-            Writer->remember(t);
-            Writer->write_layer(step, Np, time_layer);
-        }
-    }
-
-    write_diagnostics();
-    Writer->write();
-    return 0;
 }

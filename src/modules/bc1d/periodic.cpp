@@ -1,35 +1,37 @@
+#include "../../lib/data_struct.hpp"
 #include "bc1d_intf.hpp"
+#include <cstddef>
 
-extern "C" {
-
-int boundary_left(double* mesh, W* w, int order, const double*, std::size_t) {
-    const std::size_t first = order;
-    const std::size_t end = w->N - order;
-    const double length = mesh[end] - mesh[first];
-
-    for (std::size_t i = 0; i < first; ++i) {
-        const std::size_t wrapped = end - first + i;
-        mesh[i] = mesh[wrapped] - length;
-        w->rho[i] = w->rho[wrapped];
-        w->u[i] = w->u[wrapped];
-        w->P[i] = w->P[wrapped];
+class Periodic : public BC1d{
+public:
+    void init(const vec&) override{}
+    void fill_left(Mesh mesh, W w, size_t order) const override {
+        for(size_t i = 0; i < order; i++){
+            size_t fic = order - 1 - i;
+            size_t phys = w.N - 1 - order - i;
+            mesh.x[fic] = mesh.x[fic + 1] - (mesh.x[phys + 1] - mesh.x[phys]);
+            for(size_t j = 0; j < 3; j++){
+                w[j][fic] = w[j][phys];
+            }
+        }
     }
-    return 0;
-}
-
-int boundary_right(double* mesh, W* w, int order, const double*, std::size_t) {
-    const std::size_t first = order;
-    const std::size_t end = w->N - order;
-    const double length = mesh[end] - mesh[first];
-
-    for (std::size_t i = 0; i < first; ++i) {
-        const std::size_t wrapped = first + i;
-        mesh[end + i + 1] = mesh[wrapped + 1] + length;
-        w->rho[end + i] = w->rho[wrapped];
-        w->u[end + i] = w->u[wrapped];
-        w->P[end + i] = w->P[wrapped];
+    void fill_right(Mesh mesh, W w, size_t order) const override {
+        for(size_t i = 0; i < order; i++){
+            size_t fic = w.N - order + i;
+            size_t phys = order + i;
+            mesh.x[fic+1] = mesh.x[fic]  + (mesh.x[phys + 1] - mesh.x[phys]);
+            for(size_t j = 0; j < 3; j++){
+                w[j][fic] = w[j][phys];
+            }
+        }
     }
-    return 0;
-}
+};
+extern "C"{
+    BC1d* create_solver() noexcept {
+        return new Periodic();
+    }
 
+    void destroy_solver(BC1d* bc) noexcept {
+        delete bc;
+    }
 }

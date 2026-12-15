@@ -57,6 +57,18 @@ public:
         return reinterpret_cast<FuncType>(dlsym(load(module_path), func_name));
     }
 
+    template<typename Class>
+    static std::unique_ptr<Class, void (*)(Class*)> import_class(
+        const std::string& module_path, const char* create_name, const char* destroy_name
+    ){
+        auto create = import<Class* (*)()>(module_path, create_name);
+        auto destroy = import<void (*)(Class*)>(module_path, destroy_name);
+
+        Class* obj = create();
+        if (!obj) throw std::runtime_error(std::string(create_name) + " failed");
+        return std::unique_ptr<Class, void (*)(Class*)>(obj, destroy);
+    }
+
     //Импорт класса
     template<typename Class>
     static std::unique_ptr<Class, void (*)(Class*)> import_class(

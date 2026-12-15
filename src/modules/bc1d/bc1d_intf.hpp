@@ -1,10 +1,17 @@
 #pragma once
 #include "../../lib/data_struct.hpp"
 
+class BC1d{
+public:
+    virtual ~BC1d() = default;
+    virtual void init(const vec& params) = 0;
+    virtual void fill_left(Mesh mesh, W w, size_t order) const = 0;
+    virtual void fill_right(Mesh mesh, W w, size_t order) const = 0;
+};
+
 namespace bc1d_intf{
-    using boundary = int (*)(double*, W*, int, const double*, size_t);
+    using Class = BC1d;
     //Первый аргумент - узлы ячеек (вместе с фиктивными)
-    constexpr const char* lb_func_name = "boundary_left";
-    constexpr const char* rb_func_name = "boundary_right";
-    
+    constexpr const char* create_f_name = "create_solver";
+    constexpr const char* delete_f_name = "destroy_solver";
 }

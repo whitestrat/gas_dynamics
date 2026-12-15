@@ -107,7 +107,11 @@ def solver_config(directory, inputs, case, suite, module, cfl):
         "type": "gd1d", "path": str(directory),
         "mesh": str(inputs / "mesh.csv"), "initial_state": str(inputs / "initial_state.csv"),
         "boundary": {"left": boundary, "right": boundary},
-        "time": {"t_end": case["time"], "CFL": cfl, "save_steps": False},
+        "time": {
+            "t_end": case["time"], "CFL": cfl,
+            "save_steps": False,
+            "out_step_interval": 1_000_000_000,
+        },
         "modules": {
             "solver": module, "eos": "ideal_gas", "eos_params": {"gamma": case["gamma"]},
             "riemann_solver": suite.get("riemann_solver", "exact"),
