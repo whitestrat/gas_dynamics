@@ -39,7 +39,7 @@ class RiemannProblem:
     def params(self):
         return {"mesh": self.mesh, "states": self.states, "time": self.time, "modules": self.modules}
     
-    def write_auxiliary_files(self):
+    def write_auxiliary_files(self, _path=None):
         pass
     
 Problem = RiemannProblem

@@ -23,9 +23,10 @@ class Calculation:
             with (self.path / "config.json").open("w", encoding="utf-8") as file:
                 json.dump(config, file, indent=4, ensure_ascii=False) 
     
-    def run(self):
+    def run(self, bin_dir=None):
         root = Path(__file__).resolve().parents[1]
-        executable = root / "build" / "tasks" / self.task.type
+        bin_dir = Path(bin_dir) if bin_dir is not None else root / "build/release/archive7/bin"
+        executable = bin_dir.resolve() / self.task.type
         config = (self.path / "config.json").resolve()
         subprocess.run([str(executable), str(config)], check=True)
         self.find_quantities_csv()
@@ -63,13 +64,14 @@ class Calculation:
     #Чтение из готового расположения
     @classmethod
     def open(cls, path):
-        path = Path(path) / "config.json"
-        with path.open("r", encoding="utf-8") as file:
+        path = Path(path)
+        with (path / "config.json").open("r", encoding="utf-8") as file:
             config = json.load(file)
         module = importlib.import_module(config["type"])
         task = module.Problem.open(config)
-        calc =  cls(path, task, create=False)
+        calc = cls(path, task, create=False)
         calc.find_quantities_csv()
+        return calc
 
     def load(self, name):
         if name not in self.quantities:
