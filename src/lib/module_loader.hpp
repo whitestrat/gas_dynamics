@@ -28,7 +28,7 @@ private:
     //Загрузка модуля
     static void* load(const std::string& path){
         ModuleLoader& ml = instance();
-        if(ml.handles.contains(path)){
+        if(ml.handles.contains(path)){  
             return ml.handles[path];
         }
         else{
@@ -51,12 +51,7 @@ public:
         }
         return reinterpret_cast<FuncType>(sym);
     }
-    // Некоторые схемы дополнительно экспортируют счётчик замен.
-    template<typename FuncType>
-    static FuncType import_optional(const std::string& module_path, const char* func_name) {
-        return reinterpret_cast<FuncType>(dlsym(load(module_path), func_name));
-    }
-
+    //Импорт класса
     template<typename Class>
     static std::unique_ptr<Class, void (*)(Class*)> import_class(
         const std::string& module_path, const char* create_name, const char* destroy_name
@@ -68,8 +63,7 @@ public:
         if (!obj) throw std::runtime_error(std::string(create_name) + " failed");
         return std::unique_ptr<Class, void (*)(Class*)>(obj, destroy);
     }
-
-    //Импорт класса
+    //С параметрами
     template<typename Class>
     static std::unique_ptr<Class, void (*)(Class*)> import_class(
         const std::string& module_path, const char* create_name, const char* destroy_name,

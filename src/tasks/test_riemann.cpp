@@ -32,7 +32,7 @@ int run_sod_test(const RiemannSolver* solver) {
     double Fm, Fimp, Fe;
     F f{ &Fm, &Fimp, &Fe, 1 };
 
-    int rc = solver->flux_S0(&wL, &wR, &f);
+    int rc = solver->flux_S0(wL, wR, f);
     if (rc < 0) { std::cerr << "flux_S0 returned -1\n"; return 1; }
     if (rc > 0) { std::cerr << "flux_S0: face is NaN\n"; return 1; }
 
@@ -67,7 +67,7 @@ int run_uniform_test(const RiemannSolver* solver) {
     std::vector<double> Fm(nf), Fimp(nf), Fe(nf);
     F f{ Fm.data(), Fimp.data(), Fe.data(), nf };
 
-    int rc = solver->flux_S0(&wL, &wR, &f);
+    int rc = solver->flux_S0(wL, wR, f);
     if (rc != 0) {
         std::cerr << "  [FAIL] uniform: rc=" << rc << "\n";
         return 1;
@@ -93,7 +93,7 @@ int run_edge_case_empty(const RiemannSolver* solver) {
     W wL{ nullptr, nullptr, nullptr, 0 };
     W wR{ nullptr, nullptr, nullptr, 0 };
     F f{ nullptr, nullptr, nullptr, 0 };
-    int rc = solver->flux_S0(&wL, &wR, &f);
+    int rc = solver->flux_S0(wL, wR, f);
     if (rc != -1) {
         std::cerr << "  [FAIL] empty: expected -1, got " << rc << "\n";
         return 1;
@@ -109,7 +109,7 @@ int run_edge_case_mismatch(const RiemannSolver* solver) {
     W wR{ &r1, &u1, &p1, 2 };   // ← разный N
     double Fm[1] = {}, Fimp[1] = {}, Fe[1] = {};
     F f{ Fm, Fimp, Fe, 1 };
-    int rc = solver->flux_S0(&wL, &wR, &f);
+    int rc = solver->flux_S0(wL, wR, f);
     if (rc != -1) {
         std::cerr << "  [FAIL] mismatch: expected -1, got " << rc << "\n";
         return 1;
@@ -134,16 +134,16 @@ int main() {
         std::cout << "Loaded EOS (ideal_gas, gamma=1.4)\n";
 
         auto create_solver  = ModuleLoader::import<create_solver_f>(
-            "exact.so", riemann_interface::create_f_name);
+            "exact.so", "create_riemann_solver");
         auto destroy_solver = ModuleLoader::import<delete_solver_f>(
-            "exact.so", riemann_interface::delete_f_name);
+            "exact.so", "destroy_riemann_solver");
 
         std::vector<double> solver_params = {1e-8, 1000.0};
         std::unique_ptr<RiemannSolver, delete_solver_f> solver(
             create_solver(eos.get(), solver_params.data(), solver_params.size()),
             destroy_solver);
         if (!solver) { std::cerr << "create_riemann_solver returned nullptr\n"; return 1; }
-        std::cout << "Loaded solver (exact)\n\n";
+        std::cout << "Loaded solver (riemann_exact)\n\n";
 
         int rc = 0;
         std::cout << "Test: Sod shock tube\n";

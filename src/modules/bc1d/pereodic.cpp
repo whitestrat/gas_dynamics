@@ -3,8 +3,8 @@
 #include <cstddef>
 
 class Periodic : public BC1d{
-public:
-    void init(const vec&) override{}
+public:    
+    void init(const vec& params) override{}
     void fill_left(Mesh mesh, W w, size_t order) const override {
         for(size_t i = 0; i < order; i++){
             size_t fic = order - 1 - i;

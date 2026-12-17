@@ -3,8 +3,8 @@
 #include <cstddef>
 
 class ZeroGradient : public BC1d{
-public:
-    void init(const vec&) override{}
+public:    
+    void init(const vec& params) override{}
     void fill_left(Mesh mesh, W w, size_t order) const override {
         double delta_x = mesh.x[order+1] - mesh.x[order];
         for(int i = order-1; i >= 0; i--){

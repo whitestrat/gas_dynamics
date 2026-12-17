@@ -6,7 +6,7 @@
 ## Установка
 
 Для сборки в Linux или WSL нужны GCC с поддержкой C++20, CMake 3.21 и новее
-и Ninja. Для тестов и графиков нужны Python 3, NumPy и Matplotlib.
+и Ninja. Для тестов нужны Python 3.9 и NumPy. Matplotlib нужен для графиков серий 2–5.
 
 ```bash
 sudo apt update
@@ -24,8 +24,8 @@ cmake --build --preset release --parallel
 ```
 
 Первая команда настраивает сборку и выбирает Python из виртуального
-окружения. Вторая компилирует программы в `build/release/bin/`, а модули
-в `build/release/modules/`.
+окружения. Вторая компилирует программы в `build/release/archive7/bin/`, а модули
+в `build/release/archive7/modules/`.
 
 Для отладочной сборки выполните:
 
@@ -34,32 +34,58 @@ cmake --preset debug -DPython3_EXECUTABLE="$VIRTUAL_ENV/bin/python"
 cmake --build --preset debug --parallel
 ```
 
-## Запуск расчёта
+## Запуск
+
+Сборка выпускает программу `riemann_problem` и шесть подключаемых модулей. Для
+запуска на своей постановке передайте путь к `config.json`. Программа сохраняет
+CSV рядом с ним.
 
 ```bash
-./build/release/bin/gd1d путь/к/config.json
+./build/release/archive7/bin/riemann_problem /путь/к/config.json
 ```
 
-Конфиг задаёт сетку, начальные и граничные условия, время, CFL, схему
-и путь для записи. В `time` можно задать `out_step_interval` или
-`out_time_interval`. При отсутствии интервала решатель записывает каждый
-шаг, а `save_steps: false` сохраняет только последний слой.
-Пример постановки есть в `python/test1d.ipynb`.
-
-### Тесты
-
-Из корня проекта запустите:
+Подготовить постановку и запустить программу из Python можно так.
 
 ```bash
-cmake --build --preset release --target godunov_tests
+PYTHONPATH=python .venv/bin/python - <<'PYTHON'
+from pathlib import Path
+from tempfile import mkdtemp
+from calculation import Calculation
+from riemann_problem import RiemannProblem
+
+folder = Path(mkdtemp(prefix="gas-riemann-"))
+task = RiemannProblem(mesh=folder / "mesh.csv")
+Calculation(folder, task).run()
+print(folder)
+PYTHON
 ```
 
-Для выбора отдельных серий после сборки можно вызвать тот же конвейер напрямую:
+## Тесты
 
 ```bash
-python python/run_tests.py 1 2
-python python/run_tests.py 1 2 --bin-dir build/debug/bin
+ctest --preset release
+.venv/bin/python python/run_tests.py 1
 ```
+
+Обе команды запускают проверку задачи Сода из `tests/toro.json` на
+`riemann_problem`. Проверяются давление и скорость в звёздной области, сетка,
+времена и содержимое слоёв CSV. Запуск `run_tests.py` без номера выбирает
+серию 1. CTest сохраняет результаты в `build/release/tests/results/`, прямой
+запуск сохраняет их в `tests/results/`. Выходной каталог можно указать через
+`--results-dir`. Для конфигурации Debug передайте `--bin-dir build/debug/archive7/bin`
+при прямом запуске или используйте `ctest --preset debug`.
+
+`gd1d`, три схемы и `test_riemann.cpp` требуют исправления интерфейсов C++.
+Серии 2–5 зависят от `gd1d` и `godunov_reference`. Исходник эталона
+`tests/reference/exact_reference.cpp` отсутствует. `riemann_problem` линейно
+интерполирует состояния внутри веера разрежения. Её профили подходят для
+проверки вывода и демонстрации, а численные эталоны серий 2–5 требуют точного решения.
+
+По умолчанию тестовые конфиги задают `modules.solver.name` и
+`time.latest_step_only`. Строковые опции конкретной схемы можно задать
+в `solver_options` в `suite.json`, например
+`"solver_options": {"godunov_kolgan": {"reconstruction": "minmod"}}`.
+Флаг `--solver-format current` выбирает прежний формат входа.
 
 `run_tests.py` последовательно запускает `prepare_tests.py` для
 подготовки конфигов и эталонов, `execute_tests.py` для расчётов и таблиц,
@@ -71,7 +97,7 @@ python python/run_tests.py 1 2 --bin-dir build/debug/bin
 | `part3` | Перебор CFL, ошибка плотности, лишняя полная вариация и таблица `cfl_limits.csv` |
 | `part4` | Ошибки и порядок сходимости на тестах Торо и гладкой энтропийной волне |
 | `part5` | Ошибка от времени счёта и разбивка времени шага по этапам. CFL берётся из `part3`, если серия включена в прогон |
-| `riemann` | Существующие проверки `test_riemann`: задача Сода, однородное состояние, пустой вход и несовпадающие размеры |
+| `riemann` | Запуск задачи Сода и проверка численных результатов и CSV |
 
 В [suite.json](tests/suite.json) список `solvers` задаёт схемы для всех
 расчётных серий. В каждой серии блок `runs` задаёт постановки, сетки и CFL.
@@ -90,10 +116,10 @@ python python/run_tests.py 1 2 --bin-dir build/debug/bin
 а графики расчётных серий лежат в `plots/`. В серии 5 разбивка по этапам
 берётся из накопленных значений в `c.csv`. Диаграмма `step_times_n*.png`
 показывает миллисекунды на один шаг для каждой схемы.
-
-Существующий `test_riemann` запускается без аргументов. Его четыре
-проверки используют эталоны из самой программы, а их вывод сохраняется
-в `riemann/run.log` и печатается в консоль.
+В режиме `archive7` при отсутствии накопленных замеров график ошибки
+строится по `wall_seconds`, времени запуска программы, расчёта и записи.
+Этот замер включает ввод-вывод. Без счётчика шагов и сумм по этапам
+диаграммы среднего времени шага не строятся.
 
 Явно заданный `CFL` или `CFL_by_solver` имеет приоритет. Если CFL не указан
 и серия из `CFL_from` включена в прогон, она должна идти раньше серии замеров.

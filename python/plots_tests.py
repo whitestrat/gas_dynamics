@@ -138,12 +138,16 @@ def plot_errors(path, rows, kind):
         x_key = "N"
         xlabel = "Число ячеек N"
     else:
-        x_key = "time_seconds"
-        xlabel = "Время счёта, с"
+        if all(row.get("time_seconds") for row in rows):
+            x_key = "time_seconds"
+            xlabel = "Время счёта, с"
+        else:
+            x_key = "wall_seconds"
+            xlabel = "Время запуска и расчёта, с"
 
     for row in rows:
 
-        if not row[x_key]:
+        if not row.get(x_key):
             continue
 
         x = float(row[x_key])
@@ -191,14 +195,6 @@ def plot_errors(path, rows, kind):
 
 def plot_step_times(folder, rows):
 
-    grids = {}
-    for row in rows:
-        if row.get("steps") and float(row["steps"]) > 0:
-            n = row["N"]
-            if n not in grids:
-                grids[n] = []
-            grids[n].append(row)
-
     labels = {
         "step_setup_seconds": "Подготовка шага",
         "reconstruction_seconds": "Реконструкция",
@@ -206,6 +202,14 @@ def plot_step_times(folder, rows):
         "riemann_seconds": "Решатель Римана",
         "update_seconds": "Обновление",
     }
+
+    grids = {}
+    for row in rows:
+        if row.get("steps") and float(row["steps"]) > 0 and all(row.get(field) for field in labels):
+            n = row["N"]
+            if n not in grids:
+                grids[n] = []
+            grids[n].append(row)
 
     for n, group in grids.items():
         names = []

@@ -4,8 +4,8 @@
 using vec = std::vector<double>;
 
 struct Mesh{
-    double* x = nullptr;
-    std::size_t N = 0; //Число граней
+    double* x;
+    std::size_t N; //Число граней
 
     Mesh shift(size_t n) const {
         return Mesh{x+n, N-2*n};
@@ -13,7 +13,7 @@ struct Mesh{
 };
 
 struct Container{
-    size_t N = 0;
+    size_t N;
     vec data1; vec data2; vec data3;
     void alocate(size_t _N){
         N = _N;
@@ -24,10 +24,10 @@ struct Container{
 };
 
 struct W{ //Примитивные переменные
-    double* rho = nullptr;
-    double* u = nullptr;
-    double* P = nullptr;
-    std::size_t N = 0;
+    double* rho;
+    double* u;
+    double* P;
+    std::size_t N;
 
     double* arr[3] = {rho, u, P};
 
@@ -57,10 +57,10 @@ struct W{ //Примитивные переменные
 };
 
 struct Q{ //Консервативные переменные
-    double* rho = nullptr;
-    double* rho_u = nullptr;
-    double* rho_e = nullptr;
-    std::size_t N = 0;
+    double* rho;
+    double* rho_u;
+    double* rho_e;
+    std::size_t N;
     double* arr[3] = {rho, rho_u, rho_e};
     Q shift(size_t n) const {
         return Q{rho+n, rho_u+n, rho_e+n, N-2*n};
@@ -88,10 +88,10 @@ struct Q{ //Консервативные переменные
 };
 
 struct F {
-    double*     F_m = nullptr;
-    double*     F_imp = nullptr;
-    double*     F_e = nullptr;
-    std::size_t N = 0;   // число граней
+    double*     F_m;
+    double*     F_imp;
+    double*     F_e;
+    std::size_t N;   // число граней
     double* arr[3] = {F_m, F_imp, F_e};
 
     F operator+(size_t n) const {

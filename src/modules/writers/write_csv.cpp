@@ -77,6 +77,10 @@ void save_columns(const fs::path& path, const std::vector<std::string>& names,
         if (!column.data) {
             throw std::invalid_argument("Отсутствует массив столбца " + std::string(column.name));
         }
+        // При N == 0 вызывающий код задаёт длину массива через rows.
+        if (column.N != 0 && column.N < rows) {
+            throw std::invalid_argument("Массив короче числа строк: " + std::string(column.name));
+        }
     }
 
     save_csv(path, names, [&](std::ostream& out) {
@@ -168,7 +172,6 @@ public:
 
     void remember(double t, const std::vector<WriterValue>& values) override {
         check_open();
-        step++;
         auto names = get_names(values);
         names.insert(names.begin(), "t");
         if (time_names_.empty()) {
@@ -185,6 +188,7 @@ public:
         if (time_names_.empty()) {
             time_names_ = std::move(names);
         }
+        ++step;
     }
 
     void write_layer(std::size_t rows,

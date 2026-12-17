@@ -48,6 +48,11 @@
         }
       ]
     },
-    "riemann": {"kind": "checks", "executable": "test_riemann"}
+    "riemann": {
+      "kind": "checks",
+      "executable": "riemann_problem",
+      "case": "toro_1",
+      "expected": {"p_star": 0.3031301781, "u_star": 0.9274526200}
+    }
   }
 }

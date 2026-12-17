@@ -35,17 +35,28 @@ public:
         eos_ = eos;
     }
 
-    int flux_S0(const W* wL, const W* wR, F* result) const override {
+    int flux_S0(W wL, W wR, F result) const override {
         // Ошибка пустых/кривых входных (код -1)
-        if (!wL || !wR || !result ||
-            !wL->rho || !wL->u || !wL->P ||
-            !wR->rho || !wR->u || !wR->P ||
-            !result->F_m || !result->F_imp || !result->F_e ||
-            wL->N != wR->N || wL->N != result->N || wL->N == 0) {
+        if (!wL.rho || !wL.u || !wL.P ||
+            !wR.rho || !wR.u || !wR.P ||
+            !result.F_m || !result.F_imp || !result.F_e ||
+            wL.N != wR.N || wL.N != result.N || wL.N == 0) {
             return -1;
         }
 
-        const std::size_t nf = wL->N; // число граней
+
+        // ПРОВЕРКА ГЛАДКОСТИ (не нужно решать распад)!!!
+        // if ((wL.rho == wR.rho) && (wL.u == wR.u) && (wL.P == wR.P)) {
+
+        //     result.F_m[i] = w * u;
+        //     result.F_imp[i] = r * u * u + p_;
+        //     result.F_e[i] = (r * e_ + p_) * u;
+
+        //     return 0;
+        // }
+
+
+        const std::size_t nf = wL.N; // число граней
 
         // Ошибка корости звука для левых и правых состояний (код -1)
         std::vector<double> aL(nf), aR(nf);
@@ -56,7 +67,7 @@ public:
 
 
         // GUESSP на гранях
-        GuessInput gi{wL->rho, wR->rho, wL->u, wR->u, wL->P,   wR->P,   aL.data(), aR.data(), nf};
+        GuessInput gi{wL.rho, wR.rho, wL.u, wR.u, wL.P, wR.P, aL.data(), aR.data(), nf};
         std::vector<double> p(nf);
         if (eos_->guess_pressure(&gi, p.data()) < 0) {
             return -1;
@@ -70,14 +81,14 @@ public:
 
         int err = 0;
         for (int it = 0; it < max_iter_ && active > 0; ++it) {
-            if (eos_->riemann_f(wL->rho, wL->P, p.data(), fL.data(), dfL.data(), nf) < 0 ||
-                eos_->riemann_f(wR->rho, wR->P, p.data(), fR.data(), dfR.data(), nf) < 0) {
+            if (eos_->riemann_f(wL.rho, wL.P, p.data(), fL.data(), dfL.data(), nf) < 0 ||
+                eos_->riemann_f(wR.rho, wR.P, p.data(), fR.data(), dfR.data(), nf) < 0) {
                 return -1;
             }
 
             for (std::size_t i = 0; i < nf; ++i) {
                 if (conv[i]) continue;
-                const double delta = fL[i] + fR[i] - (wL->u[i] - wR->u[i]);
+                const double delta = fL[i] + fR[i] - (wL.u[i] - wR.u[i]);
                 const double df = dfL[i] + dfR[i];
                 if (!std::isfinite(delta) || !std::isfinite(df) || df <= 0.0) {
                     p[i] = kNaN;
@@ -114,14 +125,14 @@ public:
 
 
         // Скорость в звездной области
-        if (eos_->riemann_f(wL->rho, wL->P, p.data(), fL.data(), dfL.data(), nf) < 0 ||
-            eos_->riemann_f(wR->rho, wR->P, p.data(), fR.data(), dfR.data(), nf) < 0) {
+        if (eos_->riemann_f(wL.rho, wL.P, p.data(), fL.data(), dfL.data(), nf) < 0 ||
+            eos_->riemann_f(wR.rho, wR.P, p.data(), fR.data(), dfR.data(), nf) < 0) {
             return -1;
         }
         std::vector<double> u_star(nf);
         for (std::size_t i = 0; i < nf; ++i) {
             if (std::isfinite(fL[i]) && std::isfinite(fR[i])) {
-                u_star[i] = (wL->u[i] + wR->u[i] + fR[i] - fL[i]) / 2.0;
+                u_star[i] = (wL.u[i] + wR.u[i] + fR[i] - fL[i]) / 2.0;
             } else {
                 u_star[i] = kNaN;
             }
@@ -130,40 +141,35 @@ public:
 
         // Плотности в звездной области
         std::vector<double> rhoL_s(nf), rhoR_s(nf);
-        if (eos_->star_density(wL->rho, wL->P, p.data(), rhoL_s.data(), nf) < 0 ||
-            eos_->star_density(wR->rho, wR->P, p.data(), rhoR_s.data(), nf) < 0) {
+        if (eos_->star_density(wL.rho, wL.P, p.data(), rhoL_s.data(), nf) < 0 ||
+            eos_->star_density(wR.rho, wR.P, p.data(), rhoR_s.data(), nf) < 0) {
             return -1;
         }
 
 
         // Скорости УВ и ВР
         std::vector<double> S_L(nf), S_TL(nf), S_R(nf), S_TR(nf);
-        if (eos_->shock_speed(wL->u, wL->P, aL.data(), p.data(), S_L.data(), nf) < 0 ||
-            eos_->shock_speed(wR->u, wR->P, aR.data(), p.data(), S_R.data(), nf) < 0) {
+        if (eos_->shock_speed(wL.u, wL.P, aL.data(), p.data(), +1, S_L.data(), nf) < 0 ||
+            eos_->shock_speed(wR.u, wR.P, aR.data(), p.data(), -1, S_R.data(), nf) < 0) {
             return -1;
         }
 
-        // УрС вычисляет скорость левой УВ, для правой меняем знак относительно u_R.
-        for (std::size_t i = 0; i < nf; ++i) {
-            S_R[i] = 2.0 * wR->u[i] - S_R[i];
-        }
-
-        if (eos_->rarefaction_tail(wL->P, aL.data(), u_star.data(), p.data(),
+        if (eos_->rarefaction_tail(wL.P, aL.data(), u_star.data(), p.data(),
                                           1, S_TL.data(), nf) < 0) {
             return -1;
         }
-        if (eos_->rarefaction_tail(wR->P, aR.data(), u_star.data(), p.data(),
+        if (eos_->rarefaction_tail(wR.P, aR.data(), u_star.data(), p.data(),
                                           -1, S_TR.data(), nf) < 0) {
             return -1;
         }
 
         std::vector<double> rhoL_f(nf), uL_f(nf), PL_f(nf);
         std::vector<double> rhoR_f(nf), uR_f(nf), PR_f(nf);
-        if (eos_->rarefaction_fan(wL->rho, wL->u, wL->P, aL.data(), 0.0, 1,
+        if (eos_->rarefaction_fan(wL.rho, wL.u, wL.P, aL.data(), 0.0, 1,
                                       rhoL_f.data(), uL_f.data(), PL_f.data(), nf) < 0) {
             return -1;
         }
-        if (eos_->rarefaction_fan(wR->rho, wR->u, wR->P, aR.data(), 0.0, -1,
+        if (eos_->rarefaction_fan(wR.rho, wR.u, wR.P, aR.data(), 0.0, -1,
                                   rhoR_f.data(), uR_f.data(), PR_f.data(), nf) < 0) {
             return -1;
         }
@@ -178,30 +184,30 @@ public:
                 continue;
             }
             if (0.0 < u_star[i]) { // Левая волна
-                if (p[i] > wL->P[i]) { // УВ
+                if (p[i] > wL.P[i]) { // УВ
                     if (0.0 < S_L[i])     // левая обл.
-                        { rho0[i] = wL->rho[i]; u0[i] = wL->u[i]; P0[i] = wL->P[i]; }
+                        { rho0[i] = wL.rho[i]; u0[i] = wL.u[i]; P0[i] = wL.P[i]; }
                     else                  // звезд.обл.
                         { rho0[i] = rhoL_s[i];  u0[i] = u_star[i]; P0[i] = p[i]; }
                 } else {               // ВР
-                    const double S_HL = wL->u[i] - aL[i];
+                    const double S_HL = wL.u[i] - aL[i];
                     if (0.0 < S_HL)       // левая обл. 
-                        { rho0[i] = wL->rho[i]; u0[i] = wL->u[i]; P0[i] = wL->P[i]; }
+                        { rho0[i] = wL.rho[i]; u0[i] = wL.u[i]; P0[i] = wL.P[i]; }
                     else if (0.0 > S_TL[i]) // звезд.обл.
                         { rho0[i] = rhoL_s[i];  u0[i] = u_star[i]; P0[i] = p[i]; }
                     else                  // внутри веера
                         { rho0[i] = rhoL_f[i];  u0[i] = uL_f[i];   P0[i] = PL_f[i]; }
                 }
             } else {               // Правая волна
-                if (p[i] > wR->P[i]) { // УВ
+                if (p[i] > wR.P[i]) { // УВ
                     if (0.0 > S_R[i])     // левая обл.
-                        { rho0[i] = wR->rho[i]; u0[i] = wR->u[i]; P0[i] = wR->P[i]; }
+                        { rho0[i] = wR.rho[i]; u0[i] = wR.u[i]; P0[i] = wR.P[i]; }
                     else                  // звезд.обл.
                         { rho0[i] = rhoR_s[i];  u0[i] = u_star[i]; P0[i] = p[i]; }
                 } else {               // ВР
-                    const double S_HR = wR->u[i] + aR[i];
+                    const double S_HR = wR.u[i] + aR[i];
                     if (0.0 > S_HR)       // левая обл.
-                        { rho0[i] = wR->rho[i]; u0[i] = wR->u[i]; P0[i] = wR->P[i]; }
+                        { rho0[i] = wR.rho[i]; u0[i] = wR.u[i]; P0[i] = wR.P[i]; }
                     else if (0.0 < S_TR[i]) // звезд.обл.
                         { rho0[i] = rhoR_s[i];  u0[i] = u_star[i]; P0[i] = p[i]; }
                     else                  // внутри веера
@@ -214,7 +220,7 @@ public:
         // Полная энерргия
         W w0{ rho0.data(), u0.data(), P0.data(), nf };
         std::vector<double> E(nf);
-        if (eos_->total_energy(&w0, E.data()) < 0) {
+        if (eos_->total_energy(w0, E.data()) < 0) {
             return -1;
         }
 
@@ -223,13 +229,13 @@ public:
         for (std::size_t i = 0; i < nf; ++i) {
             const double r = rho0[i], u = u0[i], p_ = P0[i], e_ = E[i];
             if (!std::isfinite(r) || !std::isfinite(u) || !std::isfinite(p_) || !std::isfinite(e_)) {
-                result->F_m[i] = result->F_imp[i] = result->F_e[i] = kNaN;
+                result.F_m[i] = result.F_imp[i] = result.F_e[i] = kNaN;
                 err = 1;
                 continue;
             }
-            result->F_m[i] = r * u;
-            result->F_imp[i] = r * u * u + p_;
-            result->F_e[i] = (r * e_ + p_) * u;
+            result.F_m[i] = r * u;
+            result.F_imp[i] = r * u * u + p_;
+            result.F_e[i] = (r * e_ + p_) * u;
         }
 
         return err;

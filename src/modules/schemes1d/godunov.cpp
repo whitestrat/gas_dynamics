@@ -29,22 +29,26 @@ class GodunovSolver : public Solver{
     std::vector<WriterColumn> time_layer;
 
 public:
-    GodunovSolver() { order = 1; }
-    void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem,
-        BC1d* _bc_left, BC1d* _bc_right, Writer* _writer, TimeManager* _tm) override {
+    GodunovSolver() : Solver(/*order*/1){}
+    void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
+              BC1d* _bc_left, BC1d* _bc_right, Writer* _writer,
+              TimeManager* _tm, std::unordered_map<std::string, std::string>& options) override {
+            
             mesh = _mesh; w = _state;
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
             N = w.N;
+            const auto order = get_order();
+            const auto rows = N-2*order;
 
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order},
-                WriterColumn{"velicity", w.u+order},
-                WriterColumn{"pressure", w.P+order}
+                WriterColumn{"density", w.rho+order, rows}, 
+                WriterColumn{"velicity", w.u+order, rows},
+                WriterColumn{"pressure", w.P+order, rows}
             };
 
             //Выделяем память под вспомогательные массивы
-            a = vec(N-2*order);
+            a = vec(rows);
 
             conserv.alocate(N);
             q.link(conserv);
@@ -63,63 +67,65 @@ public:
         }
 
     void advance(double CFL) override {
-        const auto started = tm->now();
+        const auto order = get_order();
+        EoS->sound_speed(w.shift(order), a.data());
+        double dt = tm->dt(w.shift(order), a, mesh.shift(order), CFL);
+       
+        auto t_0 = tm->now();
+        //Применяем граничные условия
         bc_left->fill_left(mesh, w, order);
         bc_right->fill_right(mesh, w, order);
 
-        W physical = w.shift(order);
-        if (EoS->sound_speed(&physical, a.data()) != 0) {
-            throw NumericalBreakdown("Не удалось вычислить скорость звука.");
-        }
-        const double dt = tm->dt(physical, a, mesh.shift(order), CFL);
-
-
-        auto t_0 = tm->now();
         //Без реконструкции сразу в Римана и получаем потоки
-        W left = w - 1;
-        W right = w + 1;
-        F face_flows = f.shift(order);
-        if (Riem->flux_S0(&left, &right, &face_flows) != 0) {
-            throw NumericalBreakdown("Не удалось вычислить поток Римана.");
-        }
+        Riem->flux_S0(w-1, w+1, f.shift(order));
 
         auto t_riem = tm->now();
 
         //Обновляем состояния через консервативные переменные
-        Q physical_q = q.shift(order);
-        EoS->to_conservative(&physical, &physical_q);
-
+        EoS->to_conservative(w.shift(order), q.shift(order));
+        
         for(size_t i = order; i < N-order; i++){
             q.rho[i] += dt/delta_x[i]*(f.F_m[i]-f.F_m[i+1]);
             q.rho_u[i] += dt/delta_x[i]*(f.F_imp[i]-f.F_imp[i+1]);
             q.rho_e[i] += dt/delta_x[i]*(f.F_e[i]-f.F_e[i+1]);
         }
 
-        EoS->to_primitive(&physical_q, &physical);
+        EoS->to_primitive(q.shift(order), w.shift(order));
 
+        auto t_end = tm->now();
+        const double riem_time = tm->to_ms(t_riem - t_0);
+        const double update_time = tm->to_ms(t_end - t_riem);
 
         //Проверка
+        check(riem_time, update_time);
+
+        if(tm->should_write()){
+            write(riem_time, update_time);
+        }
+    }
+    //Проверка на разрушение расчёта
+    void check(double riem_time, double update_time){
+        const auto order = get_order();
         for(size_t i = order; i < N-order; i++){
-            if(!std::isfinite(w.u[i])){
-                throw NumericalBreakdown("invalid velocity value in cell: " + std::to_string(i));
-            }
-            if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0){
-                throw NumericalBreakdown("invalid density value in cell: "+ std::to_string(i));
-            }
-            if(!std::isfinite(w.P[i]) || w.P[i] <= 0.0){
-                throw NumericalBreakdown("invalid pressure value in cell: " + std::to_string(i));
+            if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0 || 
+                !std::isfinite(w.P[i]) || w.P[i] <= 0.0){ 
+                //Записываем то, что есть
+                write(riem_time, update_time);
+                //Выдаём исключения
+                throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
             }
         }
-        record_step(writer, tm, physical.N, time_layer, {
-            tm->to_ms(t_0 - started),
-            0.0,
-            0.0,
-            tm->to_ms(t_riem - t_0),
-            tm->to_ms(tm->now() - t_riem),
-        });
+    }
+
+    void write(double riem_time, double update_time){
+        writer->remember(tm->time(), {
+                    {"riem_time", riem_time},
+                    {"update_time", update_time}
+                });
+        writer->write_layer(w.N-2*get_order(), time_layer);
     }
 };
-
+    
 extern "C"{
     Solver* create_solver() noexcept {
         return new GodunovSolver();

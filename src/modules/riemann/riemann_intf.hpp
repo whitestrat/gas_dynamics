@@ -9,7 +9,7 @@ class RiemannSolver {
 public:
     virtual ~RiemannSolver() = default;
 
-    virtual int flux_S0(const W* wL, const W* wR, F* result) const = 0;
+    virtual int flux_S0(W wL, W wR, F result) const = 0;
 };
 
 using create_solver_f = RiemannSolver* (*)(const EOS*, const double*, std::size_t);

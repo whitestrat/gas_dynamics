@@ -4,7 +4,9 @@ import subprocess
 from pathlib import Path
 import numpy as np
 
+from calculation import Calculation
 from mesh_1d import Mesh1d
+from riemann_problem import RiemannProblem
 
 ROOT = Path(__file__).resolve().parents[1]
 TORO = ROOT / "tests/toro.json"
@@ -81,8 +83,20 @@ def prepare_reference(folder, n, case, suite, bin_dir):
         for value in args:
             reference_args.append(str(value))
 
+        reference_program = bin_dir / "godunov_reference"
+        if not reference_program.is_file():
+            # Временная замена, пока в дереве исходников нет цели godunov_reference.
+            release = ROOT / "build/release"
+            saved_programs = (
+                release / "archive7/bin/godunov_reference",
+                release / "bin/godunov_reference",
+            )
+            reference_program = next((path for path in saved_programs if path.is_file()), None)
+            if reference_program is None:
+                raise FileNotFoundError("Не найден godunov_reference в текущей или сохранённой сборке Release")
+
         process = subprocess.run(
-            [str(bin_dir / "godunov_reference")], input=" ".join(reference_args),
+            [str(reference_program)], input=" ".join(reference_args),
             text=True, capture_output=True,
         )
 
@@ -101,19 +115,28 @@ def prepare_reference(folder, n, case, suite, bin_dir):
     save_csv(folder / "reference.csv", exact, PROFILE_FIELDS)
 
 
-def solver_config(directory, inputs, case, suite, module, cfl):
+def solver_config(directory, inputs, case, suite, module, cfl, solver_format="current"):
     boundary = {"type": case["boundary"], "params": {}}
+    time = {"t_end": case["time"], "CFL": cfl}
+    solver = module
+
+    if solver_format == "archive7":
+        time["latest_step_only"] = True
+        solver = {"name": module}
+        options = suite.get("solver_options", {}).get(module)
+        if options:
+            solver["options"] = options
+    else:
+        time["save_steps"] = False
+        time["out_step_interval"] = 1_000_000_000
+
     return {
         "type": "gd1d", "path": str(directory),
         "mesh": str(inputs / "mesh.csv"), "initial_state": str(inputs / "initial_state.csv"),
         "boundary": {"left": boundary, "right": boundary},
-        "time": {
-            "t_end": case["time"], "CFL": cfl,
-            "save_steps": False,
-            "out_step_interval": 1_000_000_000,
-        },
+        "time": time,
         "modules": {
-            "solver": module, "eos": "ideal_gas", "eos_params": {"gamma": case["gamma"]},
+            "solver": solver, "eos": "ideal_gas", "eos_params": {"gamma": case["gamma"]},
             "riemann_solver": suite.get("riemann_solver", "exact"),
             "riemann_params": suite["riemann_params"],
         },
@@ -140,7 +163,7 @@ def select_cfl_values(spec, group, scheme, default_cfl, selected_series):
     return [default_cfl], None
 
 
-def prepare_series(name, spec, root, bin_dir, suite, cases, selected_series):
+def prepare_series(name, spec, root, bin_dir, suite, cases, selected_series, solver_format="current"):
     
     schemes = suite["solvers"]
     program = bin_dir / "gd1d"
@@ -183,7 +206,7 @@ def prepare_series(name, spec, root, bin_dir, suite, cases, selected_series):
                             run["CFL_from"] = source
 
                         directory.mkdir(parents=True)
-                        config = solver_config(directory, inputs, case, suite, scheme, cfl)
+                        config = solver_config(directory, inputs, case, suite, scheme, cfl, solver_format)
                         write_json(directory / "config.json", config)
 
                         (directory / "reference.csv").write_bytes(reference)
@@ -193,7 +216,7 @@ def prepare_series(name, spec, root, bin_dir, suite, cases, selected_series):
     return runs
 
 
-def prepare(config, root, bin_dir, names):
+def prepare(config, root, bin_dir, names, solver_format="current"):
 
     suite = read_json(config)
     series = select_series(suite["series"], names)
@@ -215,11 +238,27 @@ def prepare(config, root, bin_dir, names):
             program = spec["executable"]
             if not (bin_dir / program).is_file():
                 raise FileNotFoundError(f"Программа не собрана: {bin_dir / program}")
+            if spec.get("case"):
+                case = cases[spec["case"]]
+                folder = root / name
+                Mesh1d(*suite["domain"], 100).write(folder)
+                task = RiemannProblem(
+                    mesh=folder / "mesh.csv",
+                    states={
+                        side: dict(zip(PROFILE_FIELDS[:3], case[side]))
+                        for side in ("left", "right")
+                    },
+                    time={"t_end": case["time"], "N": 3},
+                    modules={"eos_params": {"gamma": case["gamma"]}},
+                )
+                Calculation(folder, task)
         else:
-            plan["runs"] = prepare_series(name, spec, root, bin_dir, suite, cases, series)
+            plan["runs"] = prepare_series(name, spec, root, bin_dir, suite, cases, series, solver_format)
         
         plans[name] = plan
-    write_json(root / "manifest.json", {"bin_dir": str(bin_dir), "series": list(plans.values())})
+    write_json(root / "manifest.json", {
+        "bin_dir": str(bin_dir), "solver_format": solver_format, "series": list(plans.values()),
+    })
     print(f"Подготовлены серии: {', '.join(plans)}. Каталог {root}")
 
 
@@ -229,9 +268,10 @@ def main():
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--series", nargs="+")
+    parser.add_argument("--solver-format", choices=("current", "archive7"), default="archive7")
     args = parser.parse_args()
     try:
-        prepare(args.config.resolve(), args.run_dir.resolve(), args.bin_dir.resolve(), args.series)
+        prepare(args.config.resolve(), args.run_dir.resolve(), args.bin_dir.resolve(), args.series, args.solver_format)
     except (OSError, ValueError, KeyError, RuntimeError) as error:
         parser.exit(1, f"Подготовка тестов: {error}\n")
 

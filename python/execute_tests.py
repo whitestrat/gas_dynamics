@@ -3,6 +3,7 @@ import csv
 import math
 import subprocess
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 
@@ -47,8 +48,19 @@ def compare_profile(directory, n, config):
     if last_layer is None:
         raise ValueError(f"{directory}: нет слоёв расчёта")
 
+    times = directory / "f_t.csv"
+    if times.is_file():
+        saved = read_csv(times)
+        if not saved.size or not math.isclose(saved["t"][-1], config["time"]["t_end"], rel_tol=1e-12):
+            raise ValueError(f"{directory}: последний слой не соответствует t_end")
+    elif "latest_step_only" in config["time"]:
+        raise ValueError(f"{directory}: нет f_t.csv для проверки t_end")
+
     final = read_csv(last_layer)
-    u = final["velicity"]
+    if "velocity" in final.dtype.names:
+        u = final["velocity"]
+    else:
+        u = final["velicity"]
     rho, p = final["density"], final["pressure"]
 
     nodes = read_csv(Path(config["mesh"]))["x"]
@@ -98,7 +110,7 @@ def run_program(command, directory):
     return process
 
 
-def run_case(root, bin_dir, run, limits, metrics=METRICS):
+def run_case(root, bin_dir, run, limits, metrics=METRICS, measure_wall=False):
 
     directory = root / run["directory"]
 
@@ -120,6 +132,10 @@ def run_case(root, bin_dir, run, limits, metrics=METRICS):
             cfl = limits[source["series"]].get(key)
 
             row["CFL"] = cfl
+            if cfl is None:
+                row.update(status="skipped", message="Допустимый CFL не найден")
+                return row
+
             source_config = config
 
             if not config.is_file():
@@ -132,16 +148,20 @@ def run_case(root, bin_dir, run, limits, metrics=METRICS):
 
         program = bin_dir / run.get("executable", "gd1d")
 
+        start = perf_counter()
         process = run_program([str(program), str(config)], directory)
+        if measure_wall:
+            row["wall_seconds"] = perf_counter() - start
 
+        row["message"] = process.stderr.strip()
         if process.returncode == 0:
             row["status"] = "ok"
         elif process.returncode == 2:
             row["status"] = "breakdown"
+        elif process.returncode == 1 and row["message"].startswith("invalid value in cell:"):
+            row["status"] = "breakdown"
         else:
-            raise RuntimeError(f"{process.returncode}")
-
-        row["message"] = process.stderr.strip()
+            raise RuntimeError(row["message"] or str(process.returncode))
 
         constants = directory / "c.csv"
         if constants.is_file():
@@ -160,20 +180,56 @@ def run_case(root, bin_dir, run, limits, metrics=METRICS):
     return row
 
 
-def run_checks(folder, program):
+def check_riemann_output(folder, config, expected):
+    constants = read_csv(folder / "c.csv")
+    if len(constants) != 1:
+        raise ValueError("В c.csv должна быть одна строка")
+    for name, value in expected.items():
+        actual = constants[name][0]
+        if not math.isclose(actual, value, rel_tol=1e-8, abs_tol=1e-12):
+            raise ValueError(f"{name}: получено {actual}, ожидается {value}")
 
+    mesh = read_csv(Path(config["mesh"]))["x"]
+    if not np.array_equal(read_csv(folder / "f_x.csv")["x"], mesh):
+        raise ValueError("Координаты в f_x.csv отличаются от входной сетки")
+
+    time = config["time"]
+    layers = sorted((folder / "f_xt").glob("*.csv"))
+    if len(layers) != time["N"]:
+        raise ValueError("Неверное число слоёв в f_xt")
+    times = read_csv(folder / "f_t.csv")["t"]
+    if len(times) != time["N"] or not np.allclose(
+        times, np.linspace(0.0, time["t_end"], time["N"]), rtol=1e-12, atol=1e-14
+    ):
+        raise ValueError("В f_t.csv неверные времена слоёв")
+
+    for path in layers:
+        layer = read_csv(path)
+        fields = np.column_stack([layer[name] for name in PROFILE_FIELDS[:3]])
+        if len(layer) != len(mesh) or not np.isfinite(fields).all():
+            raise ValueError(f"Некорректный профиль в {path.name}")
+        if np.any(layer["density"] <= 0) or np.any(layer["pressure"] <= 0):
+            raise ValueError(f"Неположительная плотность или давление в {path.name}")
+
+
+def run_checks(folder, program, settings):
     row = {"test": program.name, "status": "ok", "message": ""}
+    config = folder / "config.json"
+    command = [str(program)]
+    if settings.get("case"):
+        command.append(str(config))
 
     try:
-        process = run_program([str(program)], folder)
-
+        process = run_program(command, folder)
         print(process.stdout + process.stderr, end="", flush=True)
 
         if process.returncode:
-            row.update(status="failed", message=f"{process.returncode}")
-
-    except OSError as error:
+            raise ValueError(f"Код выхода {process.returncode}, подробности в {folder / 'run.log'}")
+        if settings.get("case"):
+            check_riemann_output(folder, read_json(config), settings["expected"])
+    except (OSError, ValueError, KeyError) as error:
         row.update(status="failed", message=str(error))
+        print(f"  {program.name}: {error}", flush=True)
 
     write_json(folder / "result.json", row)
     return row
@@ -283,6 +339,7 @@ def execute(root):
     manifest = read_json(root / "manifest.json")
     limits = {}
     bin_dir = Path(manifest["bin_dir"])
+    success = True
 
     for plan in manifest["series"]:
 
@@ -293,7 +350,7 @@ def execute(root):
         print(f"{name}: запуск серии.", flush=True)
 
         if kind == "checks":
-            result = run_checks(folder, bin_dir / settings["executable"])
+            result = run_checks(folder, bin_dir / settings["executable"], settings)
             rows = [result]
             columns = result.keys()
         else:
@@ -302,10 +359,13 @@ def execute(root):
             if kind == "timing":
                 columns += TIMING_METRICS
                 metrics += TIMING_METRICS
+            measure_wall = kind == "timing" and manifest.get("solver_format") == "archive7"
+            if measure_wall:
+                columns += ("wall_seconds",)
             rows = []
 
             for run in plan["runs"]:
-                row = run_case(root, bin_dir, run, limits, metrics)
+                row = run_case(root, bin_dir, run, limits, metrics, measure_wall)
                 rows.append(row)
 
 
@@ -333,6 +393,10 @@ def execute(root):
             summary.append(f"{status}={count}")
 
         print(f"{name}: {', '.join(summary)}. Таблица {summary_path}", flush=True)
+        if counts.get("failed") or counts.get("error"):
+            success = False
+
+    return success
 
 
 def main():
@@ -340,10 +404,10 @@ def main():
     parser.add_argument("--run-dir", type=Path, required=True)
     args = parser.parse_args()
     try:
-        execute(args.run_dir.resolve())
+        return 0 if execute(args.run_dir.resolve()) else 1
     except (OSError, ValueError, KeyError) as error:
         parser.exit(2, f"Выполнение тестов: {error}\n")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -13,11 +13,12 @@ struct WriterValue {
 struct WriterColumn {
     std::string_view name;
     const double* data;
+    size_t N;
 };
 
 class Writer {
 public:
-    std::size_t step = 0; //Должны считать сколько раз записали
+    size_t step=0; //Должны считать сколько раз записали
     virtual ~Writer() = default;
 
     // Папка расчёта, в которой лежит config.json.

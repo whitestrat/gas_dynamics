@@ -4,7 +4,7 @@
 #include <string>
 #include <exception>
 #include <cmath>
-#include <limits>
+#include <unordered_map>
 
 #include "../lib/nlohmann_json.hpp"
 #include "../lib/rapidcsv.h"
@@ -20,9 +20,6 @@
 using json = nlohmann::json;
 
 constexpr const char* TASK_TYPE = "gd1d";
-constexpr int BREAKDOWN = 2;
-
-
 
 int main(int argc, const char* argv[]){
 
@@ -69,6 +66,7 @@ int main(int argc, const char* argv[]){
     std::string riemann_solver_name;
     vec riemann_params;
     std::string solver_name;
+    std::unordered_map<std::string, std::string> solver_options;
     std::string eos_name;
     vec eos_params;
     try{
@@ -103,11 +101,20 @@ int main(int argc, const char* argv[]){
             out_by_step = true;
             out_by_time = false;
             out_step_interval = config["time"]["out_step_interval"].get<size_t>();
-        } else if (!out_by_time && !config["time"].value("save_steps", true)) {
-            out_step_interval = std::numeric_limits<size_t>::max();
+        } 
+
+        if(config["time"].contains("latest_step_only")){
+            out_time_interval = t_end;
+            out_by_step = false;
+            out_by_time = true;
         }
 
-        solver_name = config["modules"]["solver"];
+        solver_name = config["modules"]["solver"]["name"];
+        if(config["modules"]["solver"].contains("options")){
+            for (const auto& [key, value] : config["modules"]["solver"]["options"].items()){
+                solver_options[key] = value.get<std::string>();
+            }
+        }
         eos_name = config["modules"]["eos"];
         for (const auto& x : config["modules"]["eos_params"]){
             eos_params.push_back(x.get<double>());
@@ -184,7 +191,7 @@ int main(int argc, const char* argv[]){
 
 
         //Создаём фиктивные ячейки
-        size_t n_fic = solver->order;
+        size_t n_fic = solver->get_order();
         size_t Np = rho_0.size(); // Число физических ячеек
         if (Np < n_fic || mesh_0.size() != Np + 1 || u_0.size() != Np || P_0.size() != Np) {
             throw std::invalid_argument("Размеры сетки и начальных данных не совпадают.");
@@ -219,39 +226,21 @@ int main(int argc, const char* argv[]){
         }
         bc_left->fill_left(mesh, w, n_fic);
         bc_right->fill_right(mesh, w, n_fic);
-        solver->init(mesh, w, EoS.get(), Riem.get(), bc_left.get(), bc_right.get(), writer.get(), &tm);
+        solver->init(mesh, w, EoS.get(), Riem.get(), 
+                     bc_left.get(), bc_right.get(), writer.get(),
+                    &tm, solver_options);
 
         vec centers(Np);
         for (size_t i = 0; i < Np; ++i) {
             centers[i] = 0.5 * (mesh_0[i] + mesh_0[i + 1]);
         }
-        writer->write_space(Np, {{"x", centers.data()}});
-
-        int status = 0;
-        try {
-            while (tm.continue_calc()) {
-                solver->advance(CFL);
-            }
-        } catch (const NumericalBreakdown& error) {
-            std::cerr << "Разрушение расчёта при t=" << tm.time() << ": " << error.what() << '\n';
-            status = BREAKDOWN;
+        writer->write_space(Np, {{"x", centers.data(), Np}});
+        
+        while (tm.continue_calc()) {
+            solver->advance(CFL);
         }
-
-        const auto& ms = solver->total_ms;
-        writer->write_constants({
-            {"fallbacks", static_cast<double>(solver->fallbacks)},
-            {"time_seconds", (ms.setup + ms.reconstruction + ms.predictor + ms.riemann + ms.update) / 1000},
-            {"riemann_calls_per_step", static_cast<double>(Np + 1)},
-            {"flux_calls_per_step", solver_name == "gkr" ? 2.0 * (Np + 2) : 0.0},
-            {"steps", static_cast<double>(solver->steps)},
-            {"step_setup_seconds", ms.setup / 1000},
-            {"reconstruction_seconds", ms.reconstruction / 1000},
-            {"predictor_seconds", ms.predictor / 1000},
-            {"riemann_seconds", ms.riemann / 1000},
-            {"update_seconds", ms.update / 1000},
-        });
         writer->write();
-        return status;
+
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

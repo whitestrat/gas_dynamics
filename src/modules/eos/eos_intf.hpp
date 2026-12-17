@@ -21,16 +21,16 @@ public:
     virtual ~EOS() = default;
 
     // Функции состояния
-    virtual int internal_energy (const W* w, double* result) const = 0;
-    virtual int total_energy    (const W* w, double* result) const = 0;
-    virtual int sound_speed     (const W* w, double* result) const = 0;
-    virtual int entropy_function(const W* w, double* result) const = 0;
+    virtual int internal_energy (W w, double* result) const = 0;
+    virtual int total_energy    (W w, double* result) const = 0;
+    virtual int sound_speed     (W w, double* result) const = 0;
+    virtual int entropy_function(W w, double* result) const = 0;
 
     virtual int pressure(const double* rho, const double* e, double* result, std::size_t n) const = 0;
 
     // Переходы между переменными
-    virtual int to_conservative(const W* w, Q* result) const = 0;
-    virtual int to_primitive   (const Q* q, W* result) const = 0;
+    virtual int to_conservative(W w, Q result) const = 0;
+    virtual int to_primitive   (Q q, W result) const = 0;
 
 
 
@@ -46,7 +46,7 @@ public:
 
     // Скорость УВ
     virtual int shock_speed(const double* u, const double* P, const double* a,
-                            const double* p_star, double* S, std::size_t n) const = 0;
+                            const double* p_star, int side, double* S, std::size_t n) const = 0;
 
     // Скорость хвоста ВР
     virtual int rarefaction_tail(const double* P, const double* a,
@@ -67,7 +67,7 @@ public:
     virtual int guess_pressure(const GuessInput* in, double* p_out) const = 0;
 };
 
-namespace eos_intf {
+namespace eos_intf{
     using Class = EOS;
     constexpr const char* create_f_name = "create_eos";
     constexpr const char* delete_f_name = "destroy_eos";

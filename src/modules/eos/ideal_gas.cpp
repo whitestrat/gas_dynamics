@@ -32,15 +32,15 @@ public:
 
 
     // Проверка внутренней энергии
-    int internal_energy(const W* w, double* result) const override {
+    int internal_energy(W w, double* result) const override {
         // Ошибка пустых входных (код -1)
-        if (!w || !result || !w->rho || !w->P) {
+        if (!result || !w.rho || !w.P) {
             return -1;
         }
 
         int err = 0; // Все норм (код 0)
-        for (std::size_t i = 0; i < w->N; ++i) {
-            const double r = w->rho[i], p = w->P[i];
+        for (std::size_t i = 0; i < w.N; ++i) {
+            const double r = w.rho[i], p = w.P[i];
 
             // Ошибка значения плотности/давления (код 1)
             if (!positive(r) || !positive(p)) {
@@ -63,15 +63,15 @@ public:
     }
 
     // Проверка полной энергии
-    int total_energy(const W* w, double* result) const override {
+    int total_energy(W w, double* result) const override {
         // Ошибка пустых входных (код -1)
-        if (!w || !result || !w->rho || !w->u || !w->P) {
+        if (!result || !w.rho || !w.u || !w.P) {
             return -1;
         }
 
         int err = 0; // Все норм (код 0)
-        for (std::size_t i = 0; i < w->N; ++i) {
-            const double r = w->rho[i], u = w->u[i], p = w->P[i];
+        for (std::size_t i = 0; i < w.N; ++i) {
+            const double r = w.rho[i], u = w.u[i], p = w.P[i];
 
             // Ошибка значения плотности/давления/скорости (код 1)
             if (!positive(r) || !positive(p) || !ok(u)) {
@@ -95,15 +95,15 @@ public:
     }
 
     // Проверка скорости звука
-    int sound_speed(const W* w, double* result) const override {
+    int sound_speed(W w, double* result) const override {
         // Ошибка пустых входных (код -1)
-        if (!w || !result || !w->rho || !w->P) {
+        if (!result || !w.rho || !w.P) {
             return -1;
         }
 
         int err = 0; // Все норм (код 0)
-        for (std::size_t i = 0; i < w->N; ++i) {
-            const double r = w->rho[i], p = w->P[i];
+        for (std::size_t i = 0; i < w.N; ++i) {
+            const double r = w.rho[i], p = w.P[i];
             // Ошибка значения плотности/давления (код 1)
             if (!positive(r) || !positive(p)) {
                 result[i] = kNaN;
@@ -125,15 +125,15 @@ public:
     }
 
     // Проверка энтропийной функции
-    int entropy_function(const W* w, double* result) const override {
+    int entropy_function(W w, double* result) const override {
         // Ошибка пустых входных (код -1)
-        if (!w || !result || !w->rho || !w->P) {
+        if (!result || !w.rho || !w.P) {
             return -1;
         }
 
         int err = 0; // Все норм (код 0)
-        for (std::size_t i = 0; i < w->N; ++i) {
-            const double r = w->rho[i], p = w->P[i];
+        for (std::size_t i = 0; i < w.N; ++i) {
+            const double r = w.rho[i], p = w.P[i];
             // Ошибка значения плотности/давления (код 1)
             if (!positive(r) || !positive(p)) {
                 result[i] = kNaN;
@@ -186,30 +186,30 @@ public:
 
 
     // Переход от примитивных к консервативным
-    int to_conservative(const W* w, Q* result) const override {
+    int to_conservative(W w, Q result) const override {
         // Ошибка пустых входных (код -1)
-        if (!w || !result || w->N != result->N ||
-            !w->rho || !w->u || !w->P ||
-            !result->rho || !result->rho_u || !result->rho_e) {
+        if (w.N != result.N ||
+            !w.rho || !w.u || !w.P ||
+            !result.rho || !result.rho_u || !result.rho_e) {
             
             return -1;
         }
 
         int err = 0; // Все норм (код 0)
-        for (std::size_t i = 0; i < w->N; ++i) {
-            const double r = w->rho[i], u = w->u[i], p = w->P[i];
+        for (std::size_t i = 0; i < w.N; ++i) {
+            const double r = w.rho[i], u = w.u[i], p = w.P[i];
             // Ошибка плотности/скорости/давления (код 1)
             if (!positive(r) || !positive(p) || !ok(u)) {
-                result->rho[i] = result->rho_u[i] = result->rho_e[i] = kNaN;
+                result.rho[i] = result.rho_u[i] = result.rho_e[i] = kNaN;
                 err = 1; 
                 continue;
             }
 
             const double e = p / ((gamma_ - 1.0) * r);
             const double E = e + 0.5 * u * u;
-            result->rho[i] = r;
-            result->rho_u[i] = r * u;
-            result->rho_e[i] = r * E;
+            result.rho[i] = r;
+            result.rho_u[i] = r * u;
+            result.rho_e[i] = r * E;
         }
 
         return err;
@@ -217,21 +217,21 @@ public:
 
 
     // Переход от консервативных к примитивным
-    int to_primitive(const Q* q, W* result) const override {
+    int to_primitive(Q q, W result) const override {
         // Ошибка пустых входных (код -1)
-        if (!q || !result || q->N != result->N ||
-            !q->rho || !q->rho_u || !q->rho_e ||
-            !result->rho || !result->u || !result->P) {
+        if (q.N != result.N ||
+            !q.rho || !q.rho_u || !q.rho_e ||
+            !result.rho || !result.u || !result.P) {
 
             return -1;
         }
 
         int err = 0; // Все норм (код 0)
-        for (std::size_t i = 0; i < q->N; ++i) {
-            const double r = q->rho[i], ru = q->rho_u[i], rE = q->rho_e[i];
+        for (std::size_t i = 0; i < q.N; ++i) {
+            const double r = q.rho[i], ru = q.rho_u[i], rE = q.rho_e[i];
             // Ошибка понятно чего (код 1)
             if (!positive(r) || !ok(ru) || !ok(rE)) {
-                result->rho[i] = result->u[i] = result->P[i] = kNaN;
+                result.rho[i] = result.u[i] = result.P[i] = kNaN;
                 err = 1;
                 continue;
             }
@@ -240,13 +240,13 @@ public:
             const double e = rE / r - 0.5 * u * u;
             // Ошибка внутренней энергии (код 1)
             if (!positive(e)) {
-                result->rho[i] = result->u[i] = result->P[i] = kNaN;
+                result.rho[i] = result.u[i] = result.P[i] = kNaN;
                 err = 1;
                 continue;
             }
-            result->rho[i] = r;
-            result->u[i] = u;
-            result->P[i] = e * r * (gamma_ - 1.0);
+            result.rho[i] = r;
+            result.u[i] = u;
+            result.P[i] = e * r * (gamma_ - 1.0);
         }
 
         return err;
@@ -325,13 +325,15 @@ public:
 
     // Скорость УВ
     int shock_speed(const double* u, const double* P, const double* a, const double* p_star,
-                          double* S, std::size_t n) const override {
+                          int side, double* S, std::size_t n) const override {
         // Ошибка пустых входных (код -1)
         if (!u || !P || !a || !p_star || !S) {
             return -1;
         }
 
         const double g  = gamma_;
+        const double sgn = static_cast<double>(side);   // +1 левая, -1 правая
+
 
         int err = 0; // Все норм
         for (std::size_t i = 0; i < n; ++i) {
@@ -342,9 +344,13 @@ public:
                 err = 1;
                 continue;
             }
-            if (pi <= Pk) { S[i] = kNaN; continue; }   // не УВ — NaN, не ошибка
-            const double ratio = (g + 1.0) * pi / (2.0 * g * Pk) + (g - 1.0) / (2.0 * g);
-            S[i] = u[i] - a[i] * std::sqrt(ratio);
+
+            if (pi <= Pk) { // не УВ — NaN, не ошибка
+                S[i] = kNaN;
+                continue;
+            }
+
+            S[i] = u[i] - sgn * a[i] * std::sqrt((g + 1.0) * pi / (2.0 * g * Pk) + (g - 1.0) / (2.0 * g));
         }
 
         return err;
@@ -529,9 +535,9 @@ public:
         std::vector<double> p_lin(n);
 
         // Ошибка p_lin (критическая => код -1)
-        if (guess_linear(in, p_lin.data()) < 0) {
-            return -1;
-        }
+        // if (guess_linear(in, p_lin.data()) < 0) {
+        //     return -1;
+        // }
 
 
         // Создаем векторы для 2-х волн ударных и разрежения
@@ -544,7 +550,7 @@ public:
             const double P_L = in->P_L[i], P_R = in->P_R[i];
             const double plin  = p_lin[i];
             // Ошибка значений давления (код 1)
-            if (!std::isfinite(plin) || !positive(P_L) || !positive(P_R)) {
+            if (!positive(P_L) || !positive(P_R)) {
                 p_out[i] = kNaN;
                 err = 1;
                 continue;
