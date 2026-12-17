@@ -18,7 +18,7 @@ struct WriterColumn {
 
 class Writer {
 public:
-    size_t step; //Должны считать сколько раз записали
+    size_t step=0; //Должны считать сколько раз записали
     virtual ~Writer() = default;
 
     // Папка расчёта, в которой лежит config.json.

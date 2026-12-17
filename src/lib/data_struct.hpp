@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <vector>
 using vec = std::vector<double>;
 
 struct Mesh{

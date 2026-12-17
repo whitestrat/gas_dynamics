@@ -2,7 +2,7 @@
 #include <cmath>
 #include "lib/linear_reconstruction.hpp"
 
-class GodunovKolganSolver : public Solver{
+class GKRSolver : public Solver{
     Mesh mesh;
     W w;
     EOS* EoS;
@@ -41,13 +41,15 @@ class GodunovKolganSolver : public Solver{
 
     size_t N;
 public:
-    size_t order; 
+    GKRSolver(){
+        order = 2;
+    }
     void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
         BC1d* _bc_left, BC1d* _bc_right, Writer* _writer, TimeManager* _tm;) override {
             mesh = _mesh; w = _state;
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
-            N = w.N; order = 2;
+            N = w.N;
 
             time_layer = std::vector<WriterColumn>{
                 WriterColumn{"density", w.rho+order}, 
@@ -144,24 +146,42 @@ public:
         }
         EoS->to_primitive(q_tmp, w.shift(order));
         auto t5 = tm->now();
-        //Проверка
+        check();
+        if(tm->should_write()){
+            write();
+        }
+    }
+
+        void check(){
         for(size_t i = order; i < N-order; i++){
-            if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0){
-                throw std::runtime_error("invalid density value in cell: "+ std::to_string(i));
-            }
-            if(!std::isfinite(w.P[i]) || w.P[i] <= 0.0){
-                throw std::runtime_error("invalid pressure value in cell: " + std::to_string(i));
+            if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0 || 
+                !std::isfinite(w.P[i]) || w.P[i] <= 0.0){ 
+                //Записываем то, что есть
+                write();
+                //Выдаём исключения
+                throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
             }
         }
-        if(tm->should_write()){
-            std::vector<WriterValue> f_t{
+    }
+
+    void write(){
+        writer->remember(tm->time(), {
                 {"reconstruct_time", tm->to_ms(t1 - t0) + tm->to_ms(t3-t2)},
                 {"predictor_time", tm->to_ms(t2-t1)},
                 {"riem_time", tm->to_ms(t4 - t3)},
                 {"update_time", tm->to_ms(t5-t4)}
-            };
-            writer->remember(tm->time(), f_t);
-            writer->write_layer(w.N-2*order, time_layer);
-        }
+            });
+        writer->write_layer(w.N-2*order, time_layer);
+    }
+
+};
+
+extern "C"{
+    Solver* create_solver() noexcept {
+        return new GKRSolver();
+    }
+
+    void destroy_solver(Solver* sol) noexcept {
+        delete sol;
     }
 };

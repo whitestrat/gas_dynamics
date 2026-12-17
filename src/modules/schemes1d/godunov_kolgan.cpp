@@ -1,12 +1,17 @@
 #include "solver_intf.hpp"
 #include <cmath>
-#include "lib/linear_reconstruction.hpp"
+#include "minmod.hpp"
+#include "semenov.hpp"
+#include "linear_reconstruction.hpp"
+
 
 class GodunovKolganSolver : public Solver{
     Mesh mesh;
     W w;
     EOS* EoS;
     RiemannSolver* Riem;
+
+    slopes_f slopes;
 
     Writer* writer;
     TimeManager* tm;
@@ -35,18 +40,36 @@ class GodunovKolganSolver : public Solver{
 
     std::vector<WriterColumn> time_layer;
 
-    size_t N;
-public:
-    size_t order; 
-    void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
-        BC1d* _bc_left, BC1d* _bc_right, Writer* _writer, TimeManager* _tm) override {
+    size_t N; size_t order;
 
-            double init_t_start;
+    
+public:
+    GodunovKolganSolver(){
+        order = 2;
+    } 
+
+    void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
+        BC1d* _bc_left, BC1d* _bc_right, Writer* _writer, TimeManager* _tm,
+        std::unordered_map<std::string, std::string> options) override {
+
             mesh = _mesh; w = _state;
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
-            N = w.N; order = 2;
+            N = w.N;
 
+            //Определяем тип реконструкции
+            slopes = slopes_minmod;
+            if(options.contains("reconstruction")){
+                if(options["reconstruction"] == "minmod"){
+                    slopes = slopes_minmod;
+                }
+                else if(options["reconstruction"] == "semenov"){
+                    slopes = slopes_semenov;
+                }
+                else{
+                    throw std::runtime_error("unknown reconstruction type" + options["reconstruction"]);
+                }
+            }
             time_layer = std::vector<WriterColumn>{
                 WriterColumn{"density", w.rho+order}, 
                 WriterColumn{"velicity", w.u+order},
@@ -83,8 +106,6 @@ public:
             for(size_t i = 0; i < N-1; i++){
                 delta_centers[i] = 0.5*(mesh.x[i+2] - mesh.x[i]);
             }
-            double init_t_finish;
-            info.init_t(init_t_finish-init_t_start);
         }
 
     void advance(double CFL) override {
@@ -94,8 +115,8 @@ public:
 
         //Применяем граничные условия
         double step_t_start;
-        bc_left->fill(mesh, w, order);
-        bc_right->fill(mesh, w, order);
+        bc_left->fill_left(mesh, w, order);
+        bc_right->fill_right(mesh, w, order);
 
         auto t0 = tm->now();
 
@@ -120,24 +141,41 @@ public:
 
         auto t3 = tm->now();
 
-        //Проверка
-        for(size_t i = order; i < N-order; i++){
-            if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0){
-                throw std::runtime_error("invalid density value in cell: "+ std::to_string(i));
-            }
-            if(!std::isfinite(w.P[i]) || w.P[i] <= 0.0){
-                throw std::runtime_error("invalid pressure value in cell: " + std::to_string(i));
-            }
-        }
+        check();
         
         if(tm->should_write()){
-            std::vector<WriterValue> f_t{
+            write();
+        }
+    }
+
+    void check(){
+        for(size_t i = order; i < N-order; i++){
+            if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0 || 
+                !std::isfinite(w.P[i]) || w.P[i] <= 0.0){ 
+                //Записываем то, что есть
+                write();
+                //Выдаём исключения
+                throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
+            }
+        }
+    }
+
+    void write(){
+        writer->remember(tm->time(), {
                 {"reconstruct_time", tm->to_ms(t1 - t0)},
                 {"riem_time", tm->to_ms(t2 - t1)},
                 {"update_time", tm->to_ms(t3-t2)}
-            };
-            writer->remember(tm->time(), f_t);
-            writer->write_layer(w.N-2*order, time_layer);
-        }
+            });
+        writer->write_layer(w.N-2*order, time_layer);
+    }
+};
+
+extern "C"{
+    Solver* create_solver() noexcept {
+        return new GodunovKolganSolver();
+    }
+
+    void destroy_solver(Solver* sol) noexcept {
+        delete sol;
     }
 };

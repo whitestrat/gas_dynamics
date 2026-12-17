@@ -109,6 +109,6 @@ public:
     }
     template<typename D>
     double to_ms(D diff){
-        return return std::chrono::duration<double, std::milli>(diff).count();
+        return std::chrono::duration<double, std::milli>(diff).count();
     }
 };

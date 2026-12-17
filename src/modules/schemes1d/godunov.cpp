@@ -24,18 +24,20 @@ class GodunovSolver : public Solver{
 
     vec a;
 
-    size_t N;
+    size_t N; size_t order;
 
     std::vector<WriterColumn> time_layer;
 
 public:
-    size_t order;
+    GodunovSolver(){order = 1;}
     void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
-        BC1d* _bc_left, BC1d* _bc_right, Writer* _writer, TimeManager* _tm) override {
+              BC1d* _bc_left, BC1d* _bc_right, Writer* _writer,
+              TimeManager* _tm, std::unordered_map<std::string, std::string> options) override {
+            
             mesh = _mesh; w = _state;
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
-            N = w.N; order = 1;
+            N = w.N;
 
             time_layer = std::vector<WriterColumn>{
                 WriterColumn{"density", w.rho+order}, 
@@ -90,25 +92,34 @@ public:
         auto t_end = tm->now();
 
         //Проверка
-        for(size_t i = order; i < N-order; i++){
-            if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0){
-                throw std::runtime_error("invalid density value in cell: "+ std::to_string(i));
-            }
-            if(!std::isfinite(w.P[i]) || w.P[i] <= 0.0){
-                throw std::runtime_error("invalid pressure value in cell: " + std::to_string(i));
-            }
-        }
+        check();
+
         if(tm->should_write()){
-            std::vector<WriterValue> f_t{
-                {"riem_time", tm->to_ms(t_riem - t_0)},
-                {"update_time", tm->to_ms(t_end-t_riem)}
-            };
-            writer->remember(tm->time(), f_t);
-            writer->write_layer(w.N-2*order, time_layer);
+            write();
         }
     }
-};
+    //Проверка на разрушение расчёта
+    void check(){
+        for(size_t i = order; i < N-order; i++){
+            if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0 || 
+                !std::isfinite(w.P[i]) || w.P[i] <= 0.0){ 
+                //Записываем то, что есть
+                write();
+                //Выдаём исключения
+                throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
+            }
+        }
+    }
 
+    void write(){
+        writer->remember(tm->time(), {
+                    {"riem_time", tm->to_ms(t_riem - t_0)},
+                    {"update_time", tm->to_ms(t_end-t_riem)}
+                });
+        writer->write_layer(w.N-2*order, time_layer);
+    }
+};
+    
 extern "C"{
     Solver* create_solver() noexcept {
         return new GodunovSolver();
