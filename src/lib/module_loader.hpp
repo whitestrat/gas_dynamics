@@ -60,7 +60,7 @@ public:
         auto destroy = import<void (*)(Class*)>(module_path, destroy_name);
 
         Class* obj = create();
-        if (!obj) throw std::runtime_error(create_name + " failed");
+        if (!obj) throw std::runtime_error(std::string(create_name) + " failed");
         return std::unique_ptr<Class, void (*)(Class*)>(obj, destroy);
     }
     //С параметрами

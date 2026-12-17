@@ -24,29 +24,31 @@ class GodunovSolver : public Solver{
 
     vec a;
 
-    size_t N; size_t order;
+    size_t N;
 
     std::vector<WriterColumn> time_layer;
 
 public:
-    GodunovSolver(){order = 1;}
+    GodunovSolver() : Solver(/*order*/1){}
     void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
               BC1d* _bc_left, BC1d* _bc_right, Writer* _writer,
-              TimeManager* _tm, std::unordered_map<std::string, std::string> options) override {
+              TimeManager* _tm, std::unordered_map<std::string, std::string>& options) override {
             
             mesh = _mesh; w = _state;
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
             N = w.N;
+            const auto order = get_order();
+            const auto rows = N-2*order;
 
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order}, 
-                WriterColumn{"velicity", w.u+order},
-                WriterColumn{"pressure", w.P+order}
+                WriterColumn{"density", w.rho+order, rows}, 
+                WriterColumn{"velicity", w.u+order, rows},
+                WriterColumn{"pressure", w.P+order, rows}
             };
 
             //Выделяем память под вспомогательные массивы
-            a = vec(N-2*order);
+            a = vec(rows);
 
             conserv.alocate(N);
             q.link(conserv);
@@ -65,7 +67,8 @@ public:
         }
 
     void advance(double CFL) override {
-        EoS->sound_speed(w.shift(order), a);
+        const auto order = get_order();
+        EoS->sound_speed(w.shift(order), a.data());
         double dt = tm->dt(w.shift(order), a, mesh.shift(order), CFL);
        
         auto t_0 = tm->now();
@@ -90,33 +93,36 @@ public:
         EoS->to_primitive(q.shift(order), w.shift(order));
 
         auto t_end = tm->now();
+        const double riem_time = tm->to_ms(t_riem - t_0);
+        const double update_time = tm->to_ms(t_end - t_riem);
 
         //Проверка
-        check();
+        check(riem_time, update_time);
 
         if(tm->should_write()){
-            write();
+            write(riem_time, update_time);
         }
     }
     //Проверка на разрушение расчёта
-    void check(){
+    void check(double riem_time, double update_time){
+        const auto order = get_order();
         for(size_t i = order; i < N-order; i++){
             if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0 || 
                 !std::isfinite(w.P[i]) || w.P[i] <= 0.0){ 
                 //Записываем то, что есть
-                write();
+                write(riem_time, update_time);
                 //Выдаём исключения
                 throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
             }
         }
     }
 
-    void write(){
+    void write(double riem_time, double update_time){
         writer->remember(tm->time(), {
-                    {"riem_time", tm->to_ms(t_riem - t_0)},
-                    {"update_time", tm->to_ms(t_end-t_riem)}
+                    {"riem_time", riem_time},
+                    {"update_time", update_time}
                 });
-        writer->write_layer(w.N-2*order, time_layer);
+        writer->write_layer(w.N-2*get_order(), time_layer);
     }
 };
     

@@ -32,15 +32,15 @@ public:
 
 
     // Проверка внутренней энергии
-    int internal_energy(const W* w, double* result) const override {
+    int internal_energy(W w, double* result) const override {
         // Ошибка пустых входных (код -1)
-        if (!w || !result || !w->rho || !w->P) {
+        if (!result || !w.rho || !w.P) {
             return -1;
         }
 
         int err = 0; // Все норм (код 0)
-        for (std::size_t i = 0; i < w->N; ++i) {
-            const double r = w->rho[i], p = w->P[i];
+        for (std::size_t i = 0; i < w.N; ++i) {
+            const double r = w.rho[i], p = w.P[i];
 
             // Ошибка значения плотности/давления (код 1)
             if (!positive(r) || !positive(p)) {
@@ -63,15 +63,15 @@ public:
     }
 
     // Проверка полной энергии
-    int total_energy(const W* w, double* result) const override {
+    int total_energy(W w, double* result) const override {
         // Ошибка пустых входных (код -1)
-        if (!w || !result || !w->rho || !w->u || !w->P) {
+        if (!result || !w.rho || !w.u || !w.P) {
             return -1;
         }
 
         int err = 0; // Все норм (код 0)
-        for (std::size_t i = 0; i < w->N; ++i) {
-            const double r = w->rho[i], u = w->u[i], p = w->P[i];
+        for (std::size_t i = 0; i < w.N; ++i) {
+            const double r = w.rho[i], u = w.u[i], p = w.P[i];
 
             // Ошибка значения плотности/давления/скорости (код 1)
             if (!positive(r) || !positive(p) || !ok(u)) {
@@ -95,15 +95,15 @@ public:
     }
 
     // Проверка скорости звука
-    int sound_speed(const W* w, double* result) const override {
+    int sound_speed(W w, double* result) const override {
         // Ошибка пустых входных (код -1)
-        if (!w || !result || !w->rho || !w->P) {
+        if (!result || !w.rho || !w.P) {
             return -1;
         }
 
         int err = 0; // Все норм (код 0)
-        for (std::size_t i = 0; i < w->N; ++i) {
-            const double r = w->rho[i], p = w->P[i];
+        for (std::size_t i = 0; i < w.N; ++i) {
+            const double r = w.rho[i], p = w.P[i];
             // Ошибка значения плотности/давления (код 1)
             if (!positive(r) || !positive(p)) {
                 result[i] = kNaN;
@@ -125,15 +125,15 @@ public:
     }
 
     // Проверка энтропийной функции
-    int entropy_function(const W* w, double* result) const override {
+    int entropy_function(W w, double* result) const override {
         // Ошибка пустых входных (код -1)
-        if (!w || !result || !w->rho || !w->P) {
+        if (!result || !w.rho || !w.P) {
             return -1;
         }
 
         int err = 0; // Все норм (код 0)
-        for (std::size_t i = 0; i < w->N; ++i) {
-            const double r = w->rho[i], p = w->P[i];
+        for (std::size_t i = 0; i < w.N; ++i) {
+            const double r = w.rho[i], p = w.P[i];
             // Ошибка значения плотности/давления (код 1)
             if (!positive(r) || !positive(p)) {
                 result[i] = kNaN;
@@ -186,30 +186,30 @@ public:
 
 
     // Переход от примитивных к консервативным
-    int to_conservative(const W* w, Q* result) const override {
+    int to_conservative(W w, Q result) const override {
         // Ошибка пустых входных (код -1)
-        if (!w || !result || w->N != result->N ||
-            !w->rho || !w->u || !w->P ||
-            !result->rho || !result->rho_u || !result->rho_e) {
+        if (w.N != result.N ||
+            !w.rho || !w.u || !w.P ||
+            !result.rho || !result.rho_u || !result.rho_e) {
             
             return -1;
         }
 
         int err = 0; // Все норм (код 0)
-        for (std::size_t i = 0; i < w->N; ++i) {
-            const double r = w->rho[i], u = w->u[i], p = w->P[i];
+        for (std::size_t i = 0; i < w.N; ++i) {
+            const double r = w.rho[i], u = w.u[i], p = w.P[i];
             // Ошибка плотности/скорости/давления (код 1)
             if (!positive(r) || !positive(p) || !ok(u)) {
-                result->rho[i] = result->rho_u[i] = result->rho_e[i] = kNaN;
+                result.rho[i] = result.rho_u[i] = result.rho_e[i] = kNaN;
                 err = 1; 
                 continue;
             }
 
             const double e = p / ((gamma_ - 1.0) * r);
             const double E = e + 0.5 * u * u;
-            result->rho[i] = r;
-            result->rho_u[i] = r * u;
-            result->rho_e[i] = r * E;
+            result.rho[i] = r;
+            result.rho_u[i] = r * u;
+            result.rho_e[i] = r * E;
         }
 
         return err;
@@ -217,21 +217,21 @@ public:
 
 
     // Переход от консервативных к примитивным
-    int to_primitive(const Q* q, W* result) const override {
+    int to_primitive(Q q, W result) const override {
         // Ошибка пустых входных (код -1)
-        if (!q || !result || q->N != result->N ||
-            !q->rho || !q->rho_u || !q->rho_e ||
-            !result->rho || !result->u || !result->P) {
+        if (q.N != result.N ||
+            !q.rho || !q.rho_u || !q.rho_e ||
+            !result.rho || !result.u || !result.P) {
 
             return -1;
         }
 
         int err = 0; // Все норм (код 0)
-        for (std::size_t i = 0; i < q->N; ++i) {
-            const double r = q->rho[i], ru = q->rho_u[i], rE = q->rho_e[i];
+        for (std::size_t i = 0; i < q.N; ++i) {
+            const double r = q.rho[i], ru = q.rho_u[i], rE = q.rho_e[i];
             // Ошибка понятно чего (код 1)
             if (!positive(r) || !ok(ru) || !ok(rE)) {
-                result->rho[i] = result->u[i] = result->P[i] = kNaN;
+                result.rho[i] = result.u[i] = result.P[i] = kNaN;
                 err = 1;
                 continue;
             }
@@ -240,13 +240,13 @@ public:
             const double e = rE / r - 0.5 * u * u;
             // Ошибка внутренней энергии (код 1)
             if (!positive(e)) {
-                result->rho[i] = result->u[i] = result->P[i] = kNaN;
+                result.rho[i] = result.u[i] = result.P[i] = kNaN;
                 err = 1;
                 continue;
             }
-            result->rho[i] = r;
-            result->u[i] = u;
-            result->P[i] = e * r * (gamma_ - 1.0);
+            result.rho[i] = r;
+            result.u[i] = u;
+            result.P[i] = e * r * (gamma_ - 1.0);
         }
 
         return err;
@@ -325,13 +325,15 @@ public:
 
     // Скорость УВ
     int shock_speed(const double* u, const double* P, const double* a, const double* p_star,
-                          double* S, std::size_t n) const override {
+                          int side, double* S, std::size_t n) const override {
         // Ошибка пустых входных (код -1)
         if (!u || !P || !a || !p_star || !S) {
             return -1;
         }
 
         const double g  = gamma_;
+        const double sgn = static_cast<double>(side);   // +1 левая, -1 правая
+
 
         int err = 0; // Все норм
         for (std::size_t i = 0; i < n; ++i) {
@@ -342,59 +344,88 @@ public:
                 err = 1;
                 continue;
             }
-            if (pi <= Pk) { S[i] = kNaN; continue; }   // не УВ — NaN, не ошибка
-            const double ratio = (g + 1.0) * pi / (2.0 * g * Pk) + (g - 1.0) / (2.0 * g);
-            S[i] = u[i] - a[i] * std::sqrt(ratio);
+
+            if (pi <= Pk) { // не УВ — NaN, не ошибка
+                S[i] = kNaN;
+                continue;
+            }
+
+            S[i] = u[i] - sgn * a[i] * std::sqrt((g + 1.0) * pi / (2.0 * g * Pk) + (g - 1.0) / (2.0 * g));
         }
 
         return err;
     }
 
     // Скорость хвоста ВР
-    int rarefaction_tail_speed(const double* P, const double* a, const double* u_star, const double* p_star,
-                               double* S_tail, std::size_t n) const override {
-        if (!P || !a || !u_star || !p_star || !S_tail) return -1;
+    int rarefaction_tail(const double* P, const double* a, const double* u_star, const double* p_star,
+                               int side, double* S_tail, std::size_t n) const override {
+        // Ошибка пустых входных (код -1)
+        if (!P || !a || !u_star || !p_star || !S_tail) {
+            return -1;
+        }
+
         const double g  = gamma_;
-        const double z  = (g - 1.0) / (2.0 * g);
-        int err = 0;
+        const double sgn = static_cast<double>(side);   // +1 левая, -1 правая
+
+        int err = 0; // Все норм (код 0)
         for (std::size_t i = 0; i < n; ++i) {
             const double Pk = P[i], pi = p_star[i];
+            // Ошибка значений понятно чего (код 1)
             if (!positive(Pk) || !positive(a[i]) || !ok(u_star[i]) || !positive(pi)) {
-                S_tail[i] = kNaN; err = 1; continue;
+                S_tail[i] = kNaN;
+                err = 1;
+                continue;
             }
-            if (pi >= Pk) { S_tail[i] = kNaN; continue; }   // не ВР
-            S_tail[i] = u_star[i] - a[i] * std::pow(pi / Pk, z);
+            if (pi > Pk) { // Не ВР
+                S_tail[i] = kNaN;
+                continue;
+            }
+
+            S_tail[i] = u_star[i] - sgn * a[i] * std::pow(pi / Pk, (g - 1.0) / (2.0 * g));
         }
         return err;
     }
 
-    int rarefaction_sample(const double* rho, const double* u, const double* P,
+    // Скорость внутри веера ВР
+    int rarefaction_fan(const double* rho, const double* u, const double* P,
                            const double* a, double S, int side,
                            double* rho_out, double* u_out, double* P_out,
                            std::size_t n) const override {
-        if (!rho || !u || !P || !a || !rho_out || !u_out || !P_out) return -1;
+        // ОШибка пустых входных (код -1)
+        if (!rho || !u || !P || !a || !rho_out || !u_out || !P_out) {
+            return -1;
+        }
+
         const double g  = gamma_;
-        const double g1 = g - 1.0;
-        const double sg = static_cast<double>(side);   // +1 left, -1 right
-        int err = 0;
+        const double sgn = static_cast<double>(side);   // +1 левая, -1 правая
+
+        int err = 0; // Все норм (код 0)
         for (std::size_t i = 0; i < n; ++i) {
             const double r = rho[i], ui = u[i], Pk = P[i], ai = a[i];
             if (!positive(r) || !ok(ui) || !positive(Pk) || !positive(ai)) {
-                rho_out[i] = u_out[i] = P_out[i] = kNaN; err = 1; continue;
+                rho_out[i] = u_out[i] = P_out[i] = kNaN;
+                err = 1;
+                continue;
             }
             const double c = 2.0 / (g + 1.0)
-                           + sg * g1 * (ui - S) / ((g + 1.0) * ai);
-            if (!(c > 0.0)) { rho_out[i] = u_out[i] = P_out[i] = kNaN; err = 1; continue; }
-            rho_out[i] = r * std::pow(c, 2.0 / g1);
-            u_out[i]   = 2.0 / (g + 1.0) * (sg * ai + g1 * ui / 2.0 + S);
-            P_out[i]   = Pk * std::pow(c, 2.0 * g / g1);
+                           + sgn * (g - 1.0) * (ui - S) / ((g + 1.0) * ai);
+            if (!(c > 0.0)) {
+                rho_out[i] = u_out[i] = P_out[i] = kNaN;
+                err = 1;
+                continue;
+            }
+
+            rho_out[i] = r * std::pow(c, 2.0 / (g - 1.0));
+            u_out[i]   = 2.0 / (g + 1.0) * (sgn * ai + (g - 1.0) * ui / 2.0 + S);
+            P_out[i]   = Pk * std::pow(c, 2.0 * g / (g - 1.0));
         }
+
         return err;
     }
+    // Скорость головы считается сразу внутри Римана (формула простая)
 
 
-
-    // GUESSP
+    // GUESSP функции
     int guess_linear(const GuessInput* in, double* p_lin) const override {
         // Ошибка пустых входных (код -1)
         if (!in || !p_lin ||
@@ -493,6 +524,7 @@ public:
     }
 
 
+    // Непосредственно GUESSP
     int guess_pressure(const GuessInput* in, double* p_out) const override {
         // Ошибка пустых входных (код -1)
         if (!in || !p_out) {
@@ -500,53 +532,58 @@ public:
         }
 
         const std::size_t n = in->n;
-
         std::vector<double> p_lin(n);
-        if (guess_linear(in, p_lin.data()) < 0) return -1;
 
-        // Ветвимся по p_lin, но два примитива считаем только там, где нужно.
-        std::vector<double> p_ts(n), p_tr(n);
-        std::vector<char> need_ts(n, 0), need_tr(n, 0);
+        // Ошибка p_lin (критическая => код -1)
+        // if (guess_linear(in, p_lin.data()) < 0) {
+        //     return -1;
+        // }
 
-        int err = 0;
+
+        // Создаем векторы для 2-х волн ударных и разрежения
+        std::vector<double> p_2s(n), p_2r(n);
+        guess_two_shocks(in, p_lin.data(), p_2s.data());
+        guess_two_rarefactions(in, p_2r.data());
+
+        int err = 0; // Все норм (код 0)
         for (std::size_t i = 0; i < n; ++i) {
             const double P_L = in->P_L[i], P_R = in->P_R[i];
-            const double pl  = p_lin[i];
-            if (!std::isfinite(pl) || pl <= 0.0 || !positive(P_L) || !positive(P_R)) {
-                p_out[i] = kNaN; err = 1; continue;
+            const double plin  = p_lin[i];
+            // Ошибка значений давления (код 1)
+            if (!positive(P_L) || !positive(P_R)) {
+                p_out[i] = kNaN;
+                err = 1;
+                continue;
             }
+
             const double pmin = std::fmin(P_L, P_R);
             const double pmax = std::fmax(P_L, P_R);
-            if (pmax / pmin <= 2.0 && pmin <= pl && pl <= pmax) {
-                p_out[i] = pl;
-            } else if (pl < pmin) {
-                need_tr[i] = 1;
-            } else {
-                need_ts[i] = 1;
-            }
-        }
-
-        // Считаем примитивы батчем (на всех, используем по маске — просто и векторизуемо)
-        guess_two_shocks(in, p_lin.data(), p_ts.data());
-        guess_two_rarefactions(in, p_tr.data());
-
-        for (std::size_t i = 0; i < n; ++i) {
-            if (need_ts[i]) {
-                if (!std::isfinite(p_ts[i]) || p_ts[i] <= 0.0) {
-                    p_out[i] = kNaN; err = 1;
+            
+            // Отбор по правилу GUESSP
+            if (pmax / pmin <= 2.0 && pmin <= plin && plin <= pmax) { // лин.прибл.
+                p_out[i] = plin;
+            } else if (plin < pmin) { // 2 волны разрежения
+                // Ошибка значения давления (код 1)
+                if (!positive(p_2r[i])) {
+                    p_out[i] = kNaN;
+                    err = 1;
                 } else {
-                    p_out[i] = p_ts[i];
+                    p_out[i] = p_2r[i];
                 }
-            } else if (need_tr[i]) {
-                if (!std::isfinite(p_tr[i]) || p_tr[i] <= 0.0) {
-                    p_out[i] = kNaN; err = 1;
+            } else { // 2 ударных волны
+                // Ошибка значения давления (код 1)
+                if (!positive(p_2s[i])) {
+                    p_out[i] = kNaN;
+                    err = 1;
                 } else {
-                    p_out[i] = p_tr[i];
+                    p_out[i] = p_2s[i];
                 }
             }
         }
+
         return err;
     }
+
 };
 
 }

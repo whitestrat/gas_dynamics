@@ -11,6 +11,8 @@
 
 class Solver{
     size_t order;
+protected:
+    explicit Solver(std::size_t order) : order(order) {}
 public:
     virtual ~Solver() = default;
 

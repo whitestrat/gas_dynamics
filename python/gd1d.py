@@ -17,11 +17,11 @@ class gd1d:
                          "CFL": 0.5,
                         "out_time_interval": 0.01},
                  modules = {
-                     "solver": "godunov",
+                     "solver": {"name": "godunov"},
                      "eos": "ideal_gas",
                      "eos_params": {"gamma": 1.4},
                      "riemann_solver": "exact",
-                     "riemann_params": {},
+                     "riemann_params": {"eps": 1.0e-6, "max_iter": 100},
                  }):
         mesh = Path(mesh)
         self.mesh = str(mesh.resolve())
@@ -37,24 +37,32 @@ class gd1d:
     def open(cls, config):
         task = cls(mesh=config["mesh"],
                    initial_state = None,
-                   boundary=config["states"],
+                   boundary=config["boundary"] if "boundary" in config else config["states"],
                    time=config["time"],
                    modules=config["modules"])
-        task.initial_state_path = config.resolve().parent / "initial_state.csv"
+        task.initial_state_path = config["initial_state"]
         return task
     #Возвращаем словарь для записи параметров задачи в json
     def params(self):
-        if type(self.initial_state) != type("path"):
-            RuntimeError("Файл начальных условий не создан")
+        if self.initial_state_path is None:
+            raise RuntimeError("Файл начальных условий не создан")
+        modules = self.modules.copy()
+        if isinstance(modules["solver"], str):
+            modules["solver"] = {"name": modules["solver"]}
         return {"mesh": self.mesh, "initial_state": self.initial_state_path,
-                "boundary": self.boundary, "time": self.time, "modules": self.modules}
+                "boundary": self.boundary, "time": self.time, "modules": modules}
+
     def write_auxiliary_files(self, path):
-        in_st_path = Path(path) / "initial_state.csv"
-        if self.initial_state_path == None:
-            nodes = np.loadtxt(Path(self.mesh), skiprows=1)
-            centers = 0.5*(nodes[1:] + nodes[:-1])
-            values = np.column_stack([quant(centers) for quant in self.initial_state])
-            np.savetxt(in_st_path, values, header="rho,u,P", comments='', delimiter=',')
+        if self.initial_state is None:
+            return
+
+        in_st_path = Path(path).resolve() / "initial_state.csv"
+        nodes = np.loadtxt(self.mesh, delimiter=",", skiprows=1, usecols=0, ndmin=1)
+        centers = 0.5*(nodes[1:] + nodes[:-1])
+        values = np.column_stack([
+            np.broadcast_to(quant(centers), centers.shape) for quant in self.initial_state
+        ])
+        np.savetxt(in_st_path, values, header="rho,u,P", comments='', delimiter=',')
         self.initial_state_path = str(in_st_path)
     
 Problem = gd1d

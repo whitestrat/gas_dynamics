@@ -1,6 +1,11 @@
 #include "solver_intf.hpp"
 #include <cmath>
+<<<<<<< HEAD
 #include "lib/linear_reconstruction.hpp"
+=======
+#include "lib/reconstruction/minmod.hpp"
+#include "lib/reconstruction/linear_reconstruction.hpp"
+>>>>>>> cb4652c2accf9aaf4f59dd523c3eab98982404c2
 
 class GKRSolver : public Solver{
     Mesh mesh;
@@ -41,15 +46,23 @@ class GKRSolver : public Solver{
 
     size_t N;
 public:
+<<<<<<< HEAD
     GKRSolver(){
         order = 2;
     }
     void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
         BC1d* _bc_left, BC1d* _bc_right, Writer* _writer, TimeManager* _tm;) override {
+=======
+    GKRSolver() : Solver(/*order*/2){}
+    void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
+        BC1d* _bc_left, BC1d* _bc_right, Writer* _writer, TimeManager* _tm,
+        std::unordered_map<std::string, std::string>& option) override {
+>>>>>>> cb4652c2accf9aaf4f59dd523c3eab98982404c2
             mesh = _mesh; w = _state;
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
             N = w.N;
+<<<<<<< HEAD
 
             time_layer = std::vector<WriterColumn>{
                 WriterColumn{"density", w.rho+order}, 
@@ -59,6 +72,19 @@ public:
 
             //Выделяем память под вспомогательные массивы
             a = vec(N-2*order);
+=======
+            const auto order = get_order();
+            const auto rows = N-2*order;
+
+            time_layer = std::vector<WriterColumn>{
+                WriterColumn{"density", w.rho+order, rows}, 
+                WriterColumn{"velicity", w.u+order, rows},
+                WriterColumn{"pressure", w.P+order, rows}
+            };
+
+            //Выделяем память под вспомогательные массивы
+            a = vec(rows);
+>>>>>>> cb4652c2accf9aaf4f59dd523c3eab98982404c2
 
             slopes_container.alocate(N-2*(order-1));
             sl.link(slopes_container);
@@ -93,6 +119,7 @@ public:
         }
 
     void advance(double CFL) override {
+<<<<<<< HEAD
 
         EoS->sound_speed(w.shift(order), a);
         double dt = tm->dt(w.shift(order), a, mesh.shift(order), CFL);
@@ -103,6 +130,18 @@ public:
         //Линейная реконструкция
         auto t0 = tm->now();
         slopes(w, delta_centers, sl);
+=======
+        const auto order = get_order();
+        EoS->sound_speed(w.shift(order), a.data());
+        double dt = tm->dt(w.shift(order), a, mesh.shift(order), CFL);
+
+        //Применяем граничные условия
+        bc_left->fill_left(mesh, w, order);
+        bc_right->fill_right(mesh, w, order);
+        //Линейная реконструкция
+        auto t0 = tm->now();
+        slopes_minmod(w, mesh, sl);
+>>>>>>> cb4652c2accf9aaf4f59dd523c3eab98982404c2
         auto t1 = tm->now();
         reconstruct_values(w.shift(1), sl, delta_x.data()+1, wl, wr);
 
@@ -134,7 +173,11 @@ public:
         reconstruct_values(tilde_w, sl, delta_x.data()+1, wl, wr);
         auto t3 = tm->now();
         //Потоки
+<<<<<<< HEAD
         Riem -> flux_S0(wr-1, wl+1, f)
+=======
+        Riem -> flux_S0(wr-1, wl+1, f);
+>>>>>>> cb4652c2accf9aaf4f59dd523c3eab98982404c2
         auto t4 = tm->now();
         //Обновление только физических ячеек
         EoS->to_conservative(w.shift(order-1), q);
@@ -146,6 +189,7 @@ public:
         }
         EoS->to_primitive(q_tmp, w.shift(order));
         auto t5 = tm->now();
+<<<<<<< HEAD
         check();
         if(tm->should_write()){
             write();
@@ -153,17 +197,37 @@ public:
     }
 
         void check(){
+=======
+        const double reconstruct_time = tm->to_ms(t1 - t0) + tm->to_ms(t3 - t2);
+        const double predictor_time = tm->to_ms(t2 - t1);
+        const double riem_time = tm->to_ms(t4 - t3);
+        const double update_time = tm->to_ms(t5 - t4);
+
+        check(reconstruct_time, predictor_time, riem_time, update_time);
+        if(tm->should_write()){
+            write(reconstruct_time, predictor_time, riem_time, update_time);
+        }
+    }
+
+    void check(double reconstruct_time, double predictor_time, double riem_time, double update_time){
+        const auto order = get_order();
+>>>>>>> cb4652c2accf9aaf4f59dd523c3eab98982404c2
         for(size_t i = order; i < N-order; i++){
             if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0 || 
                 !std::isfinite(w.P[i]) || w.P[i] <= 0.0){ 
                 //Записываем то, что есть
+<<<<<<< HEAD
                 write();
+=======
+                write(reconstruct_time, predictor_time, riem_time, update_time);
+>>>>>>> cb4652c2accf9aaf4f59dd523c3eab98982404c2
                 //Выдаём исключения
                 throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
             }
         }
     }
 
+<<<<<<< HEAD
     void write(){
         writer->remember(tm->time(), {
                 {"reconstruct_time", tm->to_ms(t1 - t0) + tm->to_ms(t3-t2)},
@@ -172,6 +236,16 @@ public:
                 {"update_time", tm->to_ms(t5-t4)}
             });
         writer->write_layer(w.N-2*order, time_layer);
+=======
+    void write(double reconstruct_time, double predictor_time, double riem_time, double update_time){
+        writer->remember(tm->time(), {
+                {"reconstruct_time", reconstruct_time},
+                {"predictor_time", predictor_time},
+                {"riem_time", riem_time},
+                {"update_time", update_time}
+            });
+        writer->write_layer(w.N-2*get_order(), time_layer);
+>>>>>>> cb4652c2accf9aaf4f59dd523c3eab98982404c2
     }
 
 };

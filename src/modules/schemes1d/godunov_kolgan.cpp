@@ -1,8 +1,13 @@
 #include "solver_intf.hpp"
 #include <cmath>
+<<<<<<< HEAD
 #include "minmod.hpp"
 #include "semenov.hpp"
 #include "linear_reconstruction.hpp"
+=======
+#include "lib/reconstruction/minmod.hpp"
+#include "lib/reconstruction/linear_reconstruction.hpp"
+>>>>>>> cb4652c2accf9aaf4f59dd523c3eab98982404c2
 
 
 class GodunovKolganSolver : public Solver{
@@ -40,22 +45,22 @@ class GodunovKolganSolver : public Solver{
 
     std::vector<WriterColumn> time_layer;
 
-    size_t N; size_t order;
+    size_t N;
 
     
 public:
-    GodunovKolganSolver(){
-        order = 2;
-    } 
+    GodunovKolganSolver(): Solver(/*order*/2){}
 
     void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
         BC1d* _bc_left, BC1d* _bc_right, Writer* _writer, TimeManager* _tm,
-        std::unordered_map<std::string, std::string> options) override {
+        std::unordered_map<std::string, std::string>& options) override {
 
             mesh = _mesh; w = _state;
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
             N = w.N;
+            const auto order = get_order();
+            const auto rows = N-2*order;
 
             //Определяем тип реконструкции
             slopes = slopes_minmod;
@@ -63,21 +68,18 @@ public:
                 if(options["reconstruction"] == "minmod"){
                     slopes = slopes_minmod;
                 }
-                else if(options["reconstruction"] == "semenov"){
-                    slopes = slopes_semenov;
-                }
                 else{
                     throw std::runtime_error("unknown reconstruction type" + options["reconstruction"]);
                 }
             }
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order}, 
-                WriterColumn{"velicity", w.u+order},
-                WriterColumn{"pressure", w.P+order}
+                WriterColumn{"density", w.rho+order, rows}, 
+                WriterColumn{"velicity", w.u+order, rows},
+                WriterColumn{"pressure", w.P+order, rows}
             };
 
             //Выделяем память под вспомогательные массивы
-            a = vec(N-2*order);
+            a = vec(rows);
 
             slopes_container.alocate(N-2*(order-1));
             sl.link(slopes_container);
@@ -109,19 +111,18 @@ public:
         }
 
     void advance(double CFL) override {
-
-        EoS->sound_speed(w.shift(order), a);
+        const auto order = get_order();
+        EoS->sound_speed(w.shift(order), a.data());
         double dt = tm->dt(w.shift(order), a, mesh.shift(order), CFL);
 
         //Применяем граничные условия
-        double step_t_start;
         bc_left->fill_left(mesh, w, order);
         bc_right->fill_right(mesh, w, order);
 
         auto t0 = tm->now();
 
         //Линейная реконструкция
-        slopes(w, delta_centers, sl);
+        slopes(w, mesh, sl);
         reconstruct_values(w.shift(1), sl, delta_x.data()+1, wl, wr);
         auto t1 = tm->now();
         //Потоки
@@ -140,33 +141,37 @@ public:
         EoS->to_primitive(q, w.shift(order));
 
         auto t3 = tm->now();
+        const double reconstruct_time = tm->to_ms(t1 - t0);
+        const double riem_time = tm->to_ms(t2 - t1);
+        const double update_time = tm->to_ms(t3 - t2);
 
-        check();
+        check(reconstruct_time, riem_time, update_time);
         
         if(tm->should_write()){
-            write();
+            write(reconstruct_time, riem_time, update_time);
         }
     }
 
-    void check(){
+    void check(double reconstruct_time, double riem_time, double update_time){
+        const auto order = get_order();
         for(size_t i = order; i < N-order; i++){
             if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0 || 
                 !std::isfinite(w.P[i]) || w.P[i] <= 0.0){ 
                 //Записываем то, что есть
-                write();
+                write(reconstruct_time, riem_time, update_time);
                 //Выдаём исключения
                 throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
             }
         }
     }
 
-    void write(){
+    void write(double reconstruct_time, double riem_time, double update_time){
         writer->remember(tm->time(), {
-                {"reconstruct_time", tm->to_ms(t1 - t0)},
-                {"riem_time", tm->to_ms(t2 - t1)},
-                {"update_time", tm->to_ms(t3-t2)}
+                {"reconstruct_time", reconstruct_time},
+                {"riem_time", riem_time},
+                {"update_time", update_time}
             });
-        writer->write_layer(w.N-2*order, time_layer);
+        writer->write_layer(w.N-2*get_order(), time_layer);
     }
 };
 
