@@ -142,18 +142,11 @@ int main(int argc, const char* argv[]){
             eos_params.data(), eos_params.size());
         //Решатель Римана
         const auto riemann_module = riemann_solver_name + ".so";
-        auto create_riemann = ModuleLoader::import<create_solver_f>(
-<<<<<<< HEAD
-            riemann_module, riemann_intf::create_f_name);
-        auto destroy_riemann = ModuleLoader::import<delete_solver_f>(
-            riemann_module, riemann_intf::delete_f_name);
-        std::unique_ptr<RiemannSolver, riemann_intf::delete_solver_f> Riem(
-=======
-            riemann_module, riemann_interface::create_f_name);
+        auto create_riemann = ModuleLoader::import<riemann_intf::create_f>(
+            riemann_module, riemann_interface::delete_f);
         auto destroy_riemann = ModuleLoader::import<delete_solver_f>(
             riemann_module, riemann_interface::delete_f_name);
         std::unique_ptr<RiemannSolver, delete_solver_f> Riem(
->>>>>>> cb4652c2accf9aaf4f59dd523c3eab98982404c2
             create_riemann(EoS.get(), riemann_params.data(), riemann_params.size()), destroy_riemann);
         if (!Riem) throw std::runtime_error("Не удалось создать решатель Римана.");
         //Граничные условия
@@ -241,11 +234,7 @@ int main(int argc, const char* argv[]){
         for (size_t i = 0; i < Np; ++i) {
             centers[i] = 0.5 * (mesh_0[i] + mesh_0[i + 1]);
         }
-<<<<<<< HEAD
         writer->write_space(Np, {{"x", centers.data()}});
-=======
-        writer->write_space(Np, {{"x", centers.data(), Np}});
->>>>>>> cb4652c2accf9aaf4f59dd523c3eab98982404c2
         
         while (tm.continue_calc()) {
             solver->advance(CFL);

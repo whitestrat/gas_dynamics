@@ -1,13 +1,6 @@
 #include "solver_intf.hpp"
 #include <cmath>
-<<<<<<< HEAD
-#include "minmod.hpp"
-#include "semenov.hpp"
-#include "linear_reconstruction.hpp"
-=======
-#include "lib/reconstruction/minmod.hpp"
 #include "lib/reconstruction/linear_reconstruction.hpp"
->>>>>>> cb4652c2accf9aaf4f59dd523c3eab98982404c2
 
 
 class GodunovKolganSolver : public Solver{
@@ -18,6 +11,10 @@ class GodunovKolganSolver : public Solver{
 
     slopes_f slopes;
 
+    bool use_max_recon = false;
+    max_recon_f max_recon;
+
+
     Writer* writer;
     TimeManager* tm;
 
@@ -25,7 +22,6 @@ class GodunovKolganSolver : public Solver{
     BC1d* bc_right;
 
     vec delta_x;
-    vec delta_centers;
 
     Container slopes_container;
     W sl;
@@ -59,41 +55,34 @@ public:
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
             N = w.N;
-            const auto order = get_order();
-            const auto rows = N-2*order;
+            size_t order = get_order();
+            size_t Np = N - 2*order;
 
-            //Определяем тип реконструкции
-            slopes = slopes_minmod;
-            if(options.contains("reconstruction")){
-                if(options["reconstruction"] == "minmod"){
-                    slopes = slopes_minmod;
-                }
-                else{
-                    throw std::runtime_error("unknown reconstruction type" + options["reconstruction"]);
-                }
-            }
+            choose_slopes_f(options, slopes);
+            use_max_recon = choose_max_recon_f(options, max_recon);
+
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, rows}, 
-                WriterColumn{"velicity", w.u+order, rows},
-                WriterColumn{"pressure", w.P+order, rows}
+                WriterColumn{"density", w.rho+order, Np}, 
+                WriterColumn{"velicity", w.u+order, Np},
+                WriterColumn{"pressure", w.P+order, Np}
             };
 
             //Выделяем память под вспомогательные массивы
-            a = vec(rows);
+            a = vec(Np);
 
-            slopes_container.alocate(N-2*(order-1));
+            slopes_container.alocate(N);
             sl.link(slopes_container);
 
-            left_states.alocate(N-2*(order-1));
+            left_states.alocate(N);
             wl.link(left_states);
 
-            right_states.alocate(N-2*(order-1));
+            right_states.alocate(N);
             wr.link(right_states);
 
-            conserv.alocate(N-2*order);
+            conserv.alocate(Np);
             q.link(conserv);
             
-            flows.alocate(N-2*order+1);
+            flows.alocate(Np+1);
             f.link(flows);
 
             //Вычисляем то, что можно посчитать один раз
@@ -104,14 +93,10 @@ public:
             for(size_t i = 0; i < N; i++){
                 delta_x[i]  = mesh.x[i+1] - mesh.x[i];
             }
-            delta_centers = vec(N-1);
-            for(size_t i = 0; i < N-1; i++){
-                delta_centers[i] = 0.5*(mesh.x[i+2] - mesh.x[i]);
-            }
         }
 
     void advance(double CFL) override {
-        const auto order = get_order();
+        size_t order = get_order();
         EoS->sound_speed(w.shift(order), a.data());
         double dt = tm->dt(w.shift(order), a, mesh.shift(order), CFL);
 
@@ -123,7 +108,11 @@ public:
 
         //Линейная реконструкция
         slopes(w, mesh, sl);
-        reconstruct_values(w.shift(1), sl, delta_x.data()+1, wl, wr);
+        size_t recon_iter = 0;
+        if(use_max_recon){
+            recon_iter = max_recon(w, mesh, sl);
+        }
+        reconstruct_values(w, sl, mesh, wl, wr);
         auto t1 = tm->now();
         //Потоки
         Riem->flux_S0(wr-1, wl+1, f);
@@ -141,35 +130,33 @@ public:
         EoS->to_primitive(q, w.shift(order));
 
         auto t3 = tm->now();
-        const double reconstruct_time = tm->to_ms(t1 - t0);
-        const double riem_time = tm->to_ms(t2 - t1);
-        const double update_time = tm->to_ms(t3 - t2);
+        double reconstruct_time = tm->to_ms(t1 - t0);
+        double riem_time = tm->to_ms(t2 - t1);
+        double update_time = tm->to_ms(t3 - t2);
 
-        check(reconstruct_time, riem_time, update_time);
-        
         if(tm->should_write()){
-            write(reconstruct_time, riem_time, update_time);
+            write(reconstruct_time, riem_time, update_time, recon_iter);
         }
+        check();
     }
 
-    void check(double reconstruct_time, double riem_time, double update_time){
+    void check(){
         const auto order = get_order();
         for(size_t i = order; i < N-order; i++){
             if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0 || 
                 !std::isfinite(w.P[i]) || w.P[i] <= 0.0){ 
-                //Записываем то, что есть
-                write(reconstruct_time, riem_time, update_time);
                 //Выдаём исключения
                 throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
             }
         }
     }
 
-    void write(double reconstruct_time, double riem_time, double update_time){
+    void write(double reconstruct_time, double riem_time, double update_time, size_t recon_iter){
         writer->remember(tm->time(), {
                 {"reconstruct_time", reconstruct_time},
                 {"riem_time", riem_time},
-                {"update_time", update_time}
+                {"update_time", update_time},
+                {"recon_iter", recon_iter}
             });
         writer->write_layer(w.N-2*get_order(), time_layer);
     }

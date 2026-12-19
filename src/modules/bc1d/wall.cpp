@@ -25,6 +25,27 @@ public:
             w.P[fic] = w.P[phys];
         }
     }
+
+    void fill_left(Mesh mesh, Q q, size_t order) const override {
+        for(size_t i = 0; i < order; i++){
+            size_t fic = order - 1 - i;
+            size_t phys =  order + i;
+            mesh.x[fic] = mesh.x[fic + 1] - (mesh.x[phys + 1] - mesh.x[phys]);
+            q.rho[fic] = q.rho[phys];
+            q.rho_u[fic] = -q.rho_u[phys];
+            q.rho_e[fic] = q.rho_e[phys];
+        }
+    }
+    void fill_right(Mesh mesh, Q q, size_t order) const override {
+        for(size_t i = 0; i < order; i++){
+            size_t fic = q.N - order + i;
+            size_t phys = q.N - 1 - order - i;
+            mesh.x[fic+1] = mesh.x[fic]  + (mesh.x[phys + 1] - mesh.x[phys]);
+            q.rho[fic] = q.rho[phys];
+            q.rho_u[fic] = -q.rho_u[phys];
+            q.rho_e[fic] = q.rho_e[phys];
+        }
+    }
 };
 extern "C"{
     BC1d* create_solver() noexcept {

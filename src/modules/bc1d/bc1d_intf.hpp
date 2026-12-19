@@ -7,6 +7,8 @@ public:
     virtual void init(const vec& params) = 0;
     virtual void fill_left(Mesh mesh, W w, size_t order) const = 0;
     virtual void fill_right(Mesh mesh, W w, size_t order) const = 0;
+    virtual void fill_left(Mesh mesh, Q q, size_t order) const = 0;
+    virtual void fill_right(Mesh mesh, Q q, size_t order) const = 0;
 };
 
 namespace bc1d_intf{

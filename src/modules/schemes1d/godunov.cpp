@@ -71,11 +71,11 @@ public:
         EoS->sound_speed(w.shift(order), a.data());
         double dt = tm->dt(w.shift(order), a, mesh.shift(order), CFL);
        
-        auto t_0 = tm->now();
+        
         //Применяем граничные условия
         bc_left->fill_left(mesh, w, order);
         bc_right->fill_right(mesh, w, order);
-
+        auto t_0 = tm->now();
         //Без реконструкции сразу в Римана и получаем потоки
         Riem->flux_S0(w-1, w+1, f.shift(order));
 
@@ -96,21 +96,21 @@ public:
         const double riem_time = tm->to_ms(t_riem - t_0);
         const double update_time = tm->to_ms(t_end - t_riem);
 
-        //Проверка
-        check(riem_time, update_time);
+        
 
         if(tm->should_write()){
             write(riem_time, update_time);
         }
+
+        //Проверка
+        check();
     }
     //Проверка на разрушение расчёта
-    void check(double riem_time, double update_time){
+    void check(){
         const auto order = get_order();
         for(size_t i = order; i < N-order; i++){
             if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0 || 
                 !std::isfinite(w.P[i]) || w.P[i] <= 0.0){ 
-                //Записываем то, что есть
-                write(riem_time, update_time);
                 //Выдаём исключения
                 throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
             }

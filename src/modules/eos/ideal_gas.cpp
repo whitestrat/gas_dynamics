@@ -124,6 +124,14 @@ public:
         return err;
     }
 
+    int sound_speed(Q q, double* result) const override {
+        for (std::size_t i = 0; i < q.N; i++) {
+            double p = (gamma_ - 1)*(q.rho_e[i] - 0.5*q.rho_u[i]*q.rho_u[i]/q.rho[i]);
+            result[i] = std::sqrt(gamma_ * p / q.rho[i]);
+            }   
+        return 0;
+    }
+
     // Проверка энтропийной функции
     int entropy_function(W w, double* result) const override {
         // Ошибка пустых входных (код -1)
@@ -183,6 +191,17 @@ public:
         return err;
     }
 
+    void pressure(const Q q, double* result) const override{
+        for(size_t i = 0; i < q.N; i++){
+                double p = (gamma_ - 1) * (q.rho_e[i] - 0.5*q.rho_u[i]*q.rho_u[i]/q.rho[i]);
+                if(!std::isfinite(p) || p <= 0.0){
+                    throw std::runtime_error("Negative pressure");
+                }
+                if(result != nullptr){
+                    result[i] = p;
+                }
+            }
+    }
 
 
     // Переход от примитивных к консервативным
@@ -252,6 +271,27 @@ public:
         return err;
     }
 
+    //Функции потоков по значению
+    void flows_by_conservative(const Q q, F result) const override {
+        for(size_t i = 0; i < q.N; i++){
+            double p = (gamma_ - 1) * (q.rho_e[i] - 0.5*q.rho_u[i]*q.rho_u[i]/q.rho[i]);
+            if(q.rho <= 0 || p <= 0.0){
+                throw std::runtime_error("bad value in flow count");
+            }
+            result.F_m[i] = q.rho_u[i];
+            result.F_imp[i] = q.rho_u[i]*q.rho_u[i]/q.rho[i] + p;
+            result.F_e[i] = q.rho_u[i]/q.rho[i]*(q.rho_e[i] + p);
+        }
+    }
+    void flows_by_primitive(const W w, F result) const override {
+        std::vector<double> E(w.N);
+        total_energy(w, E.data());
+        for(size_t i = 0; i < w.N; i++){
+            result.F_m[i] = w.rho[i] * w.u[i];
+            result.F_imp[i] = w.rho[i] * w.u[i] * w.u[i] + w.P[i];
+            result.F_e[i] = w.u[i] * (w.P[i] + E[i]);
+        }
+    }
 
 
     // Фнукции для точной задачи Римана

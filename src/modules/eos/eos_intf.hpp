@@ -24,14 +24,19 @@ public:
     virtual int internal_energy (W w, double* result) const = 0;
     virtual int total_energy    (W w, double* result) const = 0;
     virtual int sound_speed     (W w, double* result) const = 0;
+    virtual int sound_speed     (Q q, double* result) const = 0;
     virtual int entropy_function(W w, double* result) const = 0;
 
     virtual int pressure(const double* rho, const double* e, double* result, std::size_t n) const = 0;
+    virtual void pressure(const Q q, double* result) const = 0;
 
     // Переходы между переменными
     virtual int to_conservative(W w, Q result) const = 0;
     virtual int to_primitive   (Q q, W result) const = 0;
 
+    //Функция потоков по значению
+    virtual void flows_by_conservative(const Q q, F result) const = 0;
+    virtual void flows_by_primitive(const W w, F result) const  = 0;
 
 
     // Функции для точной задачи Римана

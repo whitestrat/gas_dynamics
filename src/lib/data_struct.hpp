@@ -54,6 +54,9 @@ struct W{ //Примитивные переменные
     double* operator[](size_t n){
         return arr[n];
     }
+    const double* operator[](size_t n)  const  {
+        return arr[n];
+    }
 };
 
 struct Q{ //Консервативные переменные

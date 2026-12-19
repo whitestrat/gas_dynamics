@@ -23,6 +23,25 @@ public:
             }
         }
     }
+
+     void fill_left(Mesh mesh, Q q, size_t order) const override {
+        double delta_x = mesh.x[order+1] - mesh.x[order];
+        for(int i = order-1; i >= 0; i--){
+            mesh.x[i] = mesh.x[i+1] - delta_x;
+            for(size_t j = 0; j < 3; j++){
+                q[j][i] = q[j][i+1];
+            }
+        }
+    }
+    void fill_right(Mesh mesh, Q q, size_t order) const override {
+        double delta_x = mesh.x[mesh.N-order-1] - mesh.x[mesh.N - order - 2];
+        for(size_t i = q.N-order; i < q.N; i++){
+            mesh.x[i+1] = mesh.x[i] + delta_x;
+            for(size_t j = 0; j < 3; j++){
+                q[j][i] = q[j][i-1];
+            }
+        }
+    }
 };
 extern "C"{
     BC1d* create_solver() noexcept {

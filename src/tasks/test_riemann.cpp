@@ -133,13 +133,13 @@ int main() {
         if (!eos) { std::cerr << "create_eos returned nullptr\n"; return 1; }
         std::cout << "Loaded EOS (ideal_gas, gamma=1.4)\n";
 
-        auto create_solver  = ModuleLoader::import<create_solver_f>(
+        auto create_solver  = ModuleLoader::import<riemann_intf::create_f>(
             "exact.so", "create_riemann_solver");
-        auto destroy_solver = ModuleLoader::import<delete_solver_f>(
+        auto destroy_solver = ModuleLoader::import<riemann_intf::delete_f>(
             "exact.so", "destroy_riemann_solver");
 
         std::vector<double> solver_params = {1e-8, 1000.0};
-        std::unique_ptr<RiemannSolver, delete_solver_f> solver(
+        std::unique_ptr<RiemannSolver, riemann_intf::delete_f> solver(
             create_solver(eos.get(), solver_params.data(), solver_params.size()),
             destroy_solver);
         if (!solver) { std::cerr << "create_riemann_solver returned nullptr\n"; return 1; }
