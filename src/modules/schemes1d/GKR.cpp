@@ -54,20 +54,20 @@ public:
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
             N = w.N;
-            const auto order = get_order();
-            const auto rows = N-2*order;
+            size_t order = get_order();
+            size_t Np = N-2*order;
 
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, rows}, 
-                WriterColumn{"velicity", w.u+order, rows},
-                WriterColumn{"pressure", w.P+order, rows}
+                WriterColumn{"density", w.rho+order, Np}, 
+                WriterColumn{"velocity", w.u+order, Np},
+                WriterColumn{"pressure", w.P+order, Np}
             };
             
             choose_slopes_f(options, slopes);
             use_max_recon = choose_max_recon_f(options, max_recon);
 
             //Выделяем память под вспомогательные массивы
-            a = vec(rows);
+            a = vec(Np);
 
             slopes_container.alocate(N);
             sl.link(slopes_container);
