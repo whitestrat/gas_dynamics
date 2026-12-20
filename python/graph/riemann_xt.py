@@ -1,7 +1,5 @@
 """Диаграмма x-t задачи Римана."""
 
-import matplotlib.pyplot as plt
-
 from .style import MUTED, SAND, DARK, make_axes
 
 
@@ -11,23 +9,15 @@ def riemann_xt(calc):
 
     fig, ax = make_axes("", "x", "t")
 
-    def draw(name, label=None, linestyle="-", width=2):
-        if name in calc.quantities:
-            ax.plot(
-                calc.load(name), t,
-                color=SAND,
-                linestyle=linestyle,
-                linewidth=width,
-                label=label
-            )
-            return True
-        return False
+    def draw(name, label=None, width=2):
+        positions = calc.load(name)
+        ax.plot(positions, t, color=SAND, linestyle="-", linewidth=width, label=label)
 
-    # Левая и правая волны
     for side, title in (("left", "Left"), ("right", "Right")):
 
-        # Ударная волна
-        if draw(f"x_{side}_shock", f"{title} shock", width=2.5):
+        shock = f"x_{side}_shock"
+        if shock in calc.quantities:
+            draw(shock, f"{title} shock", width=2.5)
             continue
 
         # Волна разрежения
@@ -39,7 +29,9 @@ def riemann_xt(calc):
             draw(tail)
 
             for i in range(1, 6):
-                draw(f"x_{side}_fan_{i}", width=1)
+                fan = f"x_{side}_fan_{i}"
+                if fan in calc.quantities:
+                    draw(fan, width=1)
 
     # Контактный разрыв
     if "x_contact" in calc.quantities:

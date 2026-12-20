@@ -55,7 +55,7 @@ public:
 
             time_layer = std::vector<WriterColumn>{
                 WriterColumn{"density", w.rho+order, rows}, 
-                WriterColumn{"velicity", w.u+order, rows},
+                WriterColumn{"velocity", w.u+order, rows},
                 WriterColumn{"pressure", w.P+order, rows}
             };
 

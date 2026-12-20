@@ -236,9 +236,23 @@ int main(int argc, const char* argv[]){
         }
         writer->write_space(Np, {{"x", centers.data(), Np}});
         
-        while (tm.continue_calc()) {
-            solver->advance(CFL);
+        std::size_t steps = 0;
+        const auto loop_start = std::clock();
+        std::exception_ptr failure;
+        try {
+            while (tm.continue_calc()) {
+                ++steps;
+                solver->advance(CFL);
+            }
+        } catch (...) {
+            failure = std::current_exception();
         }
+        const auto loop_ticks = std::clock() - loop_start - writer->layer_output_ticks;
+        writer->write_constants({
+            {"cpu_s", static_cast<double>(loop_ticks) / CLOCKS_PER_SEC},
+            {"steps", static_cast<double>(steps)}
+        });
+        if (failure) std::rethrow_exception(failure);
         writer->write();
 
     } catch (const std::exception& error) {

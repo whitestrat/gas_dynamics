@@ -213,7 +213,9 @@ public:
         }
 
         const auto path = directory_ / "f_xt" / (std::to_string(step) + ".csv");
+        const auto output_start = std::clock();
         save_columns(path, names, rows, columns);
+        layer_output_ticks += std::clock() - output_start;
         if (layer_names_.empty()) {
             layer_names_ = std::move(names);
         }

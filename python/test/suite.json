@@ -35,7 +35,12 @@
           "CFL": [0.45, 0.9],
           "CFL_by_solver": {"godunov_kolgan": [0.3, 0.45]}
         },
-        {"tests": ["entropy_wave"], "N": [25, 50, 100, 200, 400, 800, 1600], "CFL": [0.3, 0.5, 0.9]}
+        {"tests": ["entropy_wave"], "N": [25, 50, 100, 200, 400, 800, 1600], "CFL": [0.3, 0.5, 0.9]},
+        {
+          "tests": ["smooth_variable_cfl"],
+          "N": [25, 50, 100, 200, 400],
+          "CFL_by_N": {"25": 0.4, "50": 0.2, "100": 0.1, "200": 0.05, "400": 0.025}
+        }
       ]
     },
     "part5": {
@@ -50,9 +55,14 @@
     },
     "riemann": {
       "kind": "checks",
-      "executable": "riemann_problem",
-      "case": "toro_1",
-      "expected": {"p_star": 0.3031301781, "u_star": 0.9274526200}
+      "checks": [
+        {"executable": "test_riemann"},
+        {
+          "executable": "riemann_problem",
+          "case": "toro_1",
+          "expected": {"p_star": 0.3031301781, "u_star": 0.9274526200}
+        }
+      ]
     }
   }
 }

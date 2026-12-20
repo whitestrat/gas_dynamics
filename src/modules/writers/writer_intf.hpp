@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <ctime>
 #include <filesystem>
 #include <string_view>
 #include <vector>
@@ -19,6 +20,7 @@ struct WriterColumn {
 class Writer {
 public:
     size_t step=0; //Должны считать сколько раз записали
+    std::clock_t layer_output_ticks = 0;
     virtual ~Writer() = default;
 
     // Папка расчёта, в которой лежит config.json.

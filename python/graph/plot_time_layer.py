@@ -1,7 +1,5 @@
 """Пространственные профили величин f_xt в выбранный момент времени."""
 
-import matplotlib.pyplot as plt
-
 from .style import DARK, LINES, make_axes
 
 
@@ -14,16 +12,17 @@ def plot_time_layer(calc, *names, layer=-1):
             raise ValueError(f"Величина {name!r} не найдена")
         if calc.quantities[name]["type"] != "f_xt":
             raise ValueError(f"'{name}' не относится к f_xt")
-    
-    y_label = names[0] if len(names) == 1 else ""
 
     x = calc.load("x")
-    t = calc.load("t")
-    fig, ax = make_axes(f"t = {t[layer]:.4g}", r"$x$", ylabel=y_label)
+    time = calc.load("t")[layer]
+    values = calc.load_layer(layer)
+    y_label = names[0] if len(names) == 1 else ""
+    fig, ax = make_axes(f"t = {time:.4g}", r"$x$", ylabel=y_label)
 
     for i, name in enumerate(names):
-        ax.plot(x, calc.load(name)[layer], color=LINES[i % len(LINES)],
-                linewidth=2, label=name)
+        color = LINES[i % len(LINES)]
+        ax.plot(x, values[name], color=color, linewidth=2, label=name)
 
-    if len(names) > 1: ax.legend(labelcolor=DARK)
+    if len(names) > 1:
+        ax.legend(labelcolor=DARK)
     return fig, ax
