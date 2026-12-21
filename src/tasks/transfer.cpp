@@ -154,67 +154,19 @@ int main(int argc, const char* argv[]){
         if(!(out_by_step || out_by_time)){
             throw std::runtime_error("Invalid write interval");
         }
-
-
-
         //Чтение сетки и начальных условий
         rapidcsv::Document mesh_file(mesh_path);
-        vec mesh_0 = mesh_file.GetColumn<double>("x");
+        vec x_0 = mesh_file.GetColumn<double>("x");
 
         rapidcsv::Document initial_state_file(initial_state_path);
-        vec rho_0 = initial_state_file.GetColumn<double>("rho");
         vec u_0 = initial_state_file.GetColumn<double>("u");
-        vec P_0 = initial_state_file.GetColumn<double>("P");
 
-
-        //Создаём фиктивные ячейки
-        size_t n_fic = solver->get_order();
-        size_t Np = rho_0.size(); // Число физических ячеек
-        if (Np < n_fic || mesh_0.size() != Np + 1 || u_0.size() != Np || P_0.size() != Np) {
-            throw std::invalid_argument("Размеры сетки и начальных данных не совпадают.");
-        }
-        if (!std::isfinite(CFL) || CFL <= 0.0) {
-            throw std::invalid_argument("CFL должно быть положительным числом.");
-        }
-        for (size_t i = 0; i < Np; ++i) {
-            if (!(mesh_0[i + 1] > mesh_0[i]) || !std::isfinite(mesh_0[i + 1]) ||
-                !std::isfinite(mesh_0[i]) || !std::isfinite(u_0[i]) ||
-                !(rho_0[i] > 0.0) || !(P_0[i] > 0.0) ||
-                !std::isfinite(rho_0[i]) || !std::isfinite(P_0[i])) {
-                throw std::invalid_argument("Некорректная сетка или начальное состояние.");
-            }
-        }
-        size_t N = Np + 2*n_fic; // Число всех ячеек
-        vec mesh_data(N+1);
-
-        Container states;
-        W w;
-        states.alocate(N);
-        w.link(states);
-        for(size_t i = 0; i < mesh_0.size(); i++){
-            mesh_data[i+n_fic] = mesh_0[i];
-        }
-        Mesh mesh{mesh_data.data(), mesh_data.size()};
-
-        for(size_t i = 0; i < rho_0.size(); i++){
-            w.rho[i+n_fic] = rho_0[i];
-            w.u[i+n_fic] = u_0[i];
-            w.P[i+n_fic] = P_0[i];
-        }
-        bc_left->fill_left(mesh, w, n_fic);
-        bc_right->fill_right(mesh, w, n_fic);
-        solver->init(mesh, w, EoS.get(), Riem.get(), 
+        solver->init(x_0, u_0, a, CFL, 
                      bc_left.get(), bc_right.get(), writer.get(),
                     &tm, solver_options);
-
-        vec centers(Np);
-        for (size_t i = 0; i < Np; ++i) {
-            centers[i] = 0.5 * (mesh_0[i] + mesh_0[i + 1]);
-        }
-        writer->write_space(Np, {{"x", centers.data()}});
         
         while (tm.continue_calc()) {
-            solver->advance(CFL);
+            solver->advance();
         }
         writer->write();
 
