@@ -1,4 +1,5 @@
 import argparse
+import shutil
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +14,8 @@ from plots_tests import plot
 DEFAULT_CONFIG = Path("python/test/suite.json")
 RESULTS = Path("results")
 
-def run(numbers=(), bin_dir=DEFAULT_BIN, output=RESULTS, config=DEFAULT_CONFIG):
+def run(numbers=(), bin_dir=DEFAULT_BIN, output=RESULTS, config=DEFAULT_CONFIG,
+        *, run_name=None, calculate_only=False):
 
     try:
         selection = []
@@ -24,21 +26,23 @@ def run(numbers=(), bin_dir=DEFAULT_BIN, output=RESULTS, config=DEFAULT_CONFIG):
             else:
                 selection.append(f"part{number}")
 
-        now = datetime.now()
-        time_now = now.strftime("%Y%m%d-%H%M%S")
+        if run_name is None:
+            run_name = datetime.now().strftime("%Y%m%d-%H%M%S")
 
         output = Path(output).resolve()
-        root = output / "runs" / time_now
+        root = output / "runs" / run_name
         bin_dir = Path(bin_dir).resolve()
         config = Path(config).resolve()
         
         print(f"Прогон тестов: {root}")
 
         root.mkdir(parents=True)
+        if calculate_only:
+            shutil.copyfile(config, root / "suite.json")
         plans = prepare(config, root, bin_dir, selection)
-        plots, summary, failed = execute(root, plans, bin_dir, output)
+        plots, summary, failed = execute(root, plans, bin_dir, output, calculate_only=calculate_only)
 
-        if plots:
+        if plots and not calculate_only:
             plot(root, output, plots)
 
         message = "Прогон завершён."
@@ -58,5 +62,8 @@ if __name__ == "__main__":
     parser.add_argument("numbers", nargs="*")
     parser.add_argument("--bin-dir", type=Path, default=DEFAULT_BIN)
     parser.add_argument("--output", type=Path, default=RESULTS)
+    parser.add_argument("--run-name")
+    parser.add_argument("--calculate-only", action="store_true")
     args = parser.parse_args()
-    sys.exit(run(args.numbers, bin_dir=args.bin_dir, output=args.output))
+    sys.exit(run(args.numbers, bin_dir=args.bin_dir, output=args.output,
+                 run_name=args.run_name, calculate_only=args.calculate_only))

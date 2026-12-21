@@ -342,7 +342,7 @@ def run_summary(rows):
     return summary
 
 
-def execute(root, plans, bin_dir, output):
+def execute(root, plans, bin_dir, output, *, calculate_only=False):
     limits = {}
     plots = []
     calculations = []
@@ -379,14 +379,12 @@ def execute(root, plans, bin_dir, output):
             calculations.extend(rows)
             if rows:
                 plots.append((settings, rows, limits.get(name)))
-            for row in records:
-                if row["status"] != "skipped":
-                    table_rows.append(row)
-            write_result_table(output / "table.csv", table_rows)
+            if not calculate_only:
+                table_rows.extend(row for row in records if row["status"] != "skipped")
+                write_result_table(output / "table.csv", table_rows)
         if kind == "timing":
-            folder = output / "compare"
-            folder.mkdir(parents=True, exist_ok=True)
-            path = folder / "machine.txt"
+            path = root / "machine.txt" if calculate_only else output / "compare" / "machine.txt"
+            path.parent.mkdir(parents=True, exist_ok=True)
             description = machine_description(bin_dir)
             path.write_text(description, encoding="utf-8")
 

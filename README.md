@@ -1,17 +1,19 @@
 # gas_dynamics
 
-Команды выполняются из корня проекта в Linux или WSL. Для сборки нужны GCC с поддержкой C++20, CMake 3.21 и новее и Ninja.
+Команды выполняются из корня проекта в Linux или WSL. Для сборки нужны GCC с поддержкой C++20, CMake 3.21 и новее и Make.
 
 ## Виртуальное окружение
 
 ```bash
-sudo apt install g++ cmake ninja-build python3-venv
+sudo apt install g++ cmake make python3-venv
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install numpy matplotlib
 ```
 
 ## Сборка
+
+Если в `build/release` или `build/debug` остался кэш Ninja, перенесите соответствующий каталог перед настройкой CMake.
 
 ```bash
 cmake --preset release && cmake --build --preset release --parallel
@@ -78,6 +80,25 @@ python python/test/run_tests.py 1 2 3
 ```
 
 Серия 1 проверяет точный решатель Римана, серия 2 — профили, серия 3 — CFL, серия 4 — сходимость, серия 5 — время расчёта.
+
+### Запуск через Slurm
+
+На кластере с разделом `compute` выполните команду.
+
+```bash
+bash python/cluster/submit.sh
+```
+
+На узле нужны CMake, Make, компилятор C++20 и Python 3 с NumPy и Matplotlib.
+Первое задание собирает Release и выполняет серии. После его успешного
+завершения Slurm запускает обработку с зависимостью `afterok`. Она создаёт
+`results/table.csv` и графики. Журналы записываются в `logs/slurm-<JOBID>.out`.
+
+Графики и таблицу можно построить повторно по сохранённому прогону.
+
+```bash
+python3 python/cluster/postprocess.py results/runs/20261221-210316
+```
 
 ## Настройка тестов
 
