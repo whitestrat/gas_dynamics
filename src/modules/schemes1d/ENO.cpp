@@ -60,7 +60,7 @@ public:
             size_t Np = N-2*order;
             
             if(options.contains("reconstruction_variables")){
-                if(options["reconstruction_variables"] == "charater"){
+                if(options["reconstruction_variables"] == "characteristic"){
                     use_haracter = true;
                 }
                 if(options["reconstruction_variables"] == "conservative"){

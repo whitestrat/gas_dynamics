@@ -71,10 +71,8 @@ public:
         return dt*CFL;
     }
 
-    //Выбор шага по времени
-    template<typename T>
-    double dt(T state, vec& a, Mesh mesh, double CFL){
-        double dt = dt_CFL(state, a, mesh, CFL);
+    //Выбирает шаг по времени исходя их условий для записи и конечного времени
+    double choose_dt(double dt){
         if(t+dt >= t_end){
                 _should_write = true;
                 dt = t_end - t;
@@ -103,6 +101,12 @@ public:
             return dt;
         }
         throw std::runtime_error("Indefinite out step");
+    }
+    //Выбор шага по времени
+    template<typename T>
+    double dt(T state, vec& a, Mesh mesh, double CFL){
+        double dt = dt_CFL(state, a, mesh, CFL);
+        return choose_dt(dt);
     }
 
     bool continue_calc(){

@@ -4,18 +4,22 @@
 
 class EOS;   // в modules/eos/eos_intf.hpp
 
-// Возвращает только потоки F на гранях при S=0
+// Записывает только потоки F на гранях при S=0
 class RiemannSolver {
 public:
     virtual ~RiemannSolver() = default;
 
-    virtual int flux_S0(W wL, W wR, F result) const = 0;
+    virtual void init(const EOS* eos, const double* params = nullptr, std::size_t n = 0) = 0;
+
+    // Возвращает количество граней, на которых есть разрыв
+    virtual std::size_t flux_S0(W wL, W wR, F result) const = 0;
 };
 
-namespace riemann_intf {
+using create_solver_f = RiemannSolver* (*)();
+using delete_solver_f = void (*)(RiemannSolver*);
+
+namespace riemann_interface {
     using Class = RiemannSolver;
-    using create_f = RiemannSolver* (*)(const EOS*, const double*, std::size_t);
-    using delete_f = void (*)(RiemannSolver*);
     constexpr const char* create_f_name = "create_riemann_solver";
     constexpr const char* delete_f_name = "destroy_riemann_solver";
 }
