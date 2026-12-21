@@ -2,6 +2,7 @@
 #include <cmath>
 #include <chrono>
 #include "lib/reconstruction/ENO.hpp"
+#include "lib/initialization/mean_q.hpp"
 #include <memory>
 #include <algorithm>
 #include <stdexcept>
@@ -14,7 +15,6 @@ bool is_close(double a, double b, double rtol = 1e-6, double atol = 1e-10){
 
 class ENOSolver : public Solver{
     Mesh mesh;
-    W w;
     EOS* EoS;
     RiemannSolver* Riem;
     std::unique_ptr<Reconstruction> Rec;
@@ -27,8 +27,12 @@ class ENOSolver : public Solver{
 
     vec delta_x;
 
-    Container conserv, right_container, left_container, tmp_q_c;
-    Q q, left, right, tmp_q;
+    Container right_container, left_container, tmp_q_c;
+    Q left, right, tmp_q;
+
+    Container q_c, w_c;
+    Q q; W w;
+    vec mesh_data;
 
     Container left_w_c, right_w_c;
     W left_w, right_w;
@@ -48,16 +52,44 @@ class ENOSolver : public Solver{
 public:
     ENOSolver() : Solver(/*order*/3){}
 
-    void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
-              BC1d* _bc_left, BC1d* _bc_right, Writer* _writer,
-              TimeManager* _tm, std::unordered_map<std::string, std::string>& options) override {
+    void init(const vec x0, const vec rho0, const vec u0, const vec P0, 
+              EOS* _EoS, RiemannSolver* _Riem, 
+              BC1d* _bc_left, BC1d* _bc_right, 
+              Writer* _writer, TimeManager* _tm, 
+              std::unordered_map<std::string, std::string>& options) override {
             
-            mesh = _mesh; w = _state;
+            
+            size_t order = get_order();
+            N = x0.size()-1+2*order;
+            
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
-            N = w.N;
-            size_t order = get_order();
+
+            //Задаём сетку с фиктивными ячейками
+            mesh_data.resize(x0.size()+2*order);
+            mesh = {mesh_data.data(), mesh_data.size()};
+            for(size_t i = order; i < N+1-order; i++){
+                mesh.x[i] = x0[order];
+            }
+
+            //Заполняем средние значения в консервативных переменных
+            q_c.alocate(N); q.link(q_c);
+            init_states(rho0, u0, P0, q.shift(order), EoS);
+            w_c.alocate(N); w.link(q_c);
+            EoS->to_primitive(q.shift(order), w.shift(order));
+
             size_t Np = N-2*order;
+            time_layer = std::vector<WriterColumn>{
+                WriterColumn{"density", w.rho+order, Np}, 
+                WriterColumn{"velocity", w.u+order, Np},
+                WriterColumn{"pressure", w.P+order, Np}
+            };
+            vec centers(Np);
+            for(size_t i = 0; i < Np; i++){
+                centers[i] = 0.5*(x0[i+1] + x0[i]);
+            }
+            writer->write_space(Np, {{"x", centers.data()}});
+            write(0.0, 0.0, 0.0);
             
             if(options.contains("reconstruction_variables")){
                 if(options["reconstruction_variables"] == "characteristic"){
@@ -83,12 +115,6 @@ public:
             else{
                 Rec = std::make_unique<ENO>(EoS, use_haracter);
             }
-            
-
-            
-            if(mesh.N != w.N + 1){
-                throw std::runtime_error("Mesh and states data size mismatch");
-            }
             //Проверка сетки на равномерность
             h = mesh.x[order+1] - mesh.x[order];
             for(size_t i = order+1; i < w.N-order; i++){
@@ -97,17 +123,8 @@ public:
                 }
             }
 
-            time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np}, 
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
-            };
-
             //Выделяем память под вспомогательные массивы
             a = vec(Np);
-
-            conserv.alocate(N);
-            q.link(conserv);
 
             EoS->to_conservative(w, q);
 
@@ -128,8 +145,6 @@ public:
 
             flows.alocate(N+1);
             f.link(flows);
-
-            
         }
    
 
@@ -213,6 +228,7 @@ public:
         }
 
         //Проверка
+        //EoS->check(q);
         check();
     }
     //Проверка на разрушение расчёта
@@ -224,7 +240,6 @@ public:
                 throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
             }
         }
-        EoS->pressure(q, nullptr);
     }
 
     void write(double rec_time, double riem_time, double update_time){

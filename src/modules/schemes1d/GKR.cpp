@@ -1,10 +1,10 @@
 #include "solver_intf.hpp"
 #include <cmath>
+#include "lib/initialization/mean_q.hpp"
 #include "lib/reconstruction/linear_reconstruction.hpp"
 
 class GKRSolver : public Solver{
     Mesh mesh;
-    W w;
     EOS* EoS;
     RiemannSolver* Riem;
 
@@ -19,8 +19,11 @@ class GKRSolver : public Solver{
     BC1d* bc_left;
     BC1d* bc_right;
 
+    Container q_c, w_c;
+    Q q; W w;
+    vec mesh_data;
+
     vec delta_x;
-    vec delta_centers;
 
     Container slopes_container;
     W sl;
@@ -47,21 +50,43 @@ class GKRSolver : public Solver{
     size_t N;
 public:
     GKRSolver() : Solver(/*order*/2){}
-    void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
-        BC1d* _bc_left, BC1d* _bc_right, Writer* _writer, TimeManager* _tm,
-        std::unordered_map<std::string, std::string>& options) override {
-            mesh = _mesh; w = _state;
+    void init(const vec x0, const vec rho0, const vec u0, const vec P0, 
+              EOS* _EoS, RiemannSolver* _Riem, 
+              BC1d* _bc_left, BC1d* _bc_right, 
+              Writer* _writer, TimeManager* _tm, 
+              std::unordered_map<std::string, std::string>& options) override {
+            //Задаём сетку с фиктивными ячейками
+            size_t order = get_order();
+            N = x0.size()-1+2*order;
+            
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
-            N = w.N;
-            size_t order = get_order();
-            size_t Np = N-2*order;
 
+            //Задаём сетку с фиктивными ячейками
+            mesh_data.resize(x0.size()+2*order);
+            mesh = {mesh_data.data(), mesh_data.size()};
+            for(size_t i = order; i < N+1-order; i++){
+                mesh.x[i] = x0[order];
+            }
+
+            //Заполняем средние значения в консервативных переменных
+            q_c.alocate(N); q.link(q_c);
+            init_states(rho0, u0, P0, q.shift(order), EoS);
+            w_c.alocate(N); w.link(q_c);
+            EoS->to_primitive(q.shift(order), w.shift(order));
+
+            size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
                 WriterColumn{"density", w.rho+order, Np}, 
                 WriterColumn{"velocity", w.u+order, Np},
                 WriterColumn{"pressure", w.P+order, Np}
             };
+            vec centers(Np);
+            for(size_t i = 0; i < Np; i++){
+                centers[i] = 0.5*(x0[i+1] + x0[i]);
+            }
+            writer->write_space(Np, {{"x", centers.data()}});
+            write(0.0, 0.0, 0.0, 0);
             
             choose_slopes_f(options, slopes);
             use_max_recon = choose_max_recon_f(options, max_recon);
@@ -94,10 +119,6 @@ public:
             delta_x = vec(N);
             for(size_t i = 0; i < N; i++){
                 delta_x[i]  = mesh.x[i+1] - mesh.x[i];
-            }
-            delta_centers = vec(N-1);
-            for(size_t i = 0; i < N-1; i++){
-                delta_centers[i] = 0.5*(mesh.x[i+2] - mesh.x[i]);
             }
         }
 
@@ -160,10 +181,10 @@ public:
         }
         EoS->to_primitive(q_tmp, w.shift(order));
         auto t5 = tm->now();
-        const double reconstruct_time = tm->to_ms(t1 - t0) + tm->to_ms(t3 - t2);
-        const double predictor_time = tm->to_ms(t2 - t1);
-        const double riem_time = tm->to_ms(t4 - t3);
-        const double update_time = tm->to_ms(t5 - t4);
+        double reconstruct_time = tm->to_ms(t1 - t0) + tm->to_ms(t3 - t2);
+        double predictor_time = tm->to_ms(t2 - t1);
+        double riem_time = tm->to_ms(t4 - t3);
+        double update_time = tm->to_ms(t5 - t4);
 
         if(tm->should_write()){
             write(reconstruct_time, predictor_time, riem_time, update_time, recon_iter);

@@ -2,6 +2,8 @@
 #include <cmath>
 #include <chrono>
 
+#include "lib/initialization/point_w.hpp"
+
 class MacCormackSolver : public Solver{
     Mesh mesh;
     W w;
@@ -13,10 +15,12 @@ class MacCormackSolver : public Solver{
     BC1d* bc_left;
     BC1d* bc_right;
 
-    Container conserv;
+    Container q_c, w_c;
+    Q q; W w;
+    vec mesh_data;
+
     Container conserv_predictor;
     Container conserv_new;
-    Q q;
     Q q_pred;
     Q q_new;
 
@@ -34,26 +38,44 @@ class MacCormackSolver : public Solver{
 
 public:
     MacCormackSolver() : Solver(/*order*/1){}
-    void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
-              BC1d* _bc_left, BC1d* _bc_right, Writer* _writer,
-              TimeManager* _tm, std::unordered_map<std::string, std::string>& options) override {
+    void init(const vec x0, const vec rho0, const vec u0, const vec P0, 
+              EOS* _EoS, RiemannSolver* _Riem, 
+              BC1d* _bc_left, BC1d* _bc_right, 
+              Writer* _writer, TimeManager* _tm, 
+              std::unordered_map<std::string, std::string>& options) override {
             
-            mesh = _mesh; w = _state;
+            size_t order = get_order();
+            N = x0.size()-1+2*order;
+            
             EoS = _EoS; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
-            N = w.N;
-            const auto order = get_order();
-            const auto Np = N-2*order;
 
-            if(mesh.N != w.N + 1){
-                throw std::runtime_error("Mesh and states data size mismatch");
+            //Задаём сетку с фиктивными ячейками
+            mesh_data.resize(x0.size()+2*order);
+            mesh = {mesh_data.data(), mesh_data.size()};
+            for(size_t i = order; i < N+1-order; i++){
+                mesh.x[i] = x0[order];
             }
 
+            //Заполняем значения в центрах ячеек
+            w_c.alocate(N); w.link(q_c);
+            q_c.alocate(N); q.link(q_c);
+            init_states(rho0, u0, P0, w.shift(order));
+            EoS->to_conservative(w.shift(order), q.shift(order));
+
+            size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
                 WriterColumn{"density", w.rho+order, Np}, 
                 WriterColumn{"velocity", w.u+order, Np},
                 WriterColumn{"pressure", w.P+order, Np}
             };
+            vec centers(Np);
+            for(size_t i = 0; i < Np; i++){
+                centers[i] = 0.5*(x0[i+1] + x0[i]);
+            }
+            writer->write_space(Np, {{"x", centers.data()}});
+            write(0.0);
+            
 
             backward_first = false;
             alternate = false;
@@ -89,13 +111,8 @@ public:
             
             a = vec(Np);
 
-            conserv.alocate(N);
-            q.link(conserv);
-            EoS->to_conservative(w, q);
-
             conserv_predictor.alocate(N);
             q_pred.link(conserv_predictor);
-
 
             flows.alocate(N);
             f.link(flows);

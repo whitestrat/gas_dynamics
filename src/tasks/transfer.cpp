@@ -3,7 +3,6 @@
 #include <fstream>
 #include <string>
 #include <exception>
-#include <cmath>
 #include <unordered_map>
 
 #include "../lib/nlohmann_json.hpp"

@@ -148,7 +148,7 @@ int main(int argc, const char* argv[]){
         }
 
         //Получаем значения через W(S)
-        Riem -> W(S, w);
+        Riem -> primitive_S(left, right, S.data(), w);
         
         writer->write_layer(N, layer);
         writer->write();
