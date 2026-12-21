@@ -1,7 +1,7 @@
 {
   "domain": [0.0, 1.0],
   "discontinuity": 0.5,
-  "solvers": ["godunov", "godunov_kolgan", "gkr"],
+  "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "weno5"],
   "entropy_wave": {
     "time": 1.0,
     "density": 1.0,

@@ -24,9 +24,12 @@ public:
     virtual int internal_energy (W w, double* result) const = 0;
     virtual int total_energy    (W w, double* result) const = 0;
     virtual int sound_speed     (W w, double* result) const = 0;
+    virtual void sound_speed    (Q q, double* result) const = 0;
+    virtual void sound_speed    (const vec& H, const vec& u, vec& c) const = 0;
     virtual int entropy_function(W w, double* result) const = 0;
 
     virtual int pressure(const double* rho, const double* e, double* result, std::size_t n) const = 0;
+    virtual void pressure_by_conservative(Q q, double* result) const = 0;
 
     // Переходы между переменными
     virtual int to_conservative(W w, Q result) const = 0;

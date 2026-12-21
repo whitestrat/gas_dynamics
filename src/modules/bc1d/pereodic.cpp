@@ -25,6 +25,27 @@ public:
             }
         }
     }
+
+    void fill_left(Mesh mesh, Q q, size_t order) const override {
+        for(size_t i = 0; i < order; i++){
+            size_t fic = order - 1 - i;
+            size_t phys = q.N - 1 - order - i;
+            mesh.x[fic] = mesh.x[fic + 1] - (mesh.x[phys + 1] - mesh.x[phys]);
+            for(size_t j = 0; j < 3; j++){
+                q[j][fic] = q[j][phys];
+            }
+        }
+    }
+    void fill_right(Mesh mesh, Q q, size_t order) const override {
+        for(size_t i = 0; i < order; i++){
+            size_t fic = q.N - order + i;
+            size_t phys = order + i;
+            mesh.x[fic+1] = mesh.x[fic]  + (mesh.x[phys + 1] - mesh.x[phys]);
+            for(size_t j = 0; j < 3; j++){
+                q[j][fic] = q[j][phys];
+            }
+        }
+    }
 };
 extern "C"{
     BC1d* create_solver() noexcept {

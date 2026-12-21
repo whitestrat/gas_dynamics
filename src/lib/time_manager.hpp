@@ -2,6 +2,7 @@
 #include "data_struct.hpp"
 #include <stdexcept>
 #include <chrono>
+#include <cmath>
 
 constexpr const double BIG_NUMBER = 1e20;
 
@@ -59,9 +60,22 @@ public:
         return dt*CFL;
     }
 
+    double dt_CFL(Q q, vec& a, Mesh mesh, double CFL){
+        double dt = BIG_NUMBER;
+        for(size_t i = 0; i < q.N; i++){
+            double u = q.rho_u[i] / q.rho[i];
+            double probe = (mesh.x[i+1] - mesh.x[i]) / (std::abs(u) + a[i]);
+            if(probe < dt){
+                dt = probe;
+            }
+        }
+        return dt*CFL;
+    }
+
     //Выбор шага по времени
-    double dt(W w, vec& a, Mesh mesh, double CFL){
-        double dt = dt_CFL(w, a, mesh, CFL);
+    template<typename State>
+    double dt(State state, vec& a, Mesh mesh, double CFL){
+        double dt = dt_CFL(state, a, mesh, CFL);
         if(t+dt >= t_end){
                 _should_write = true;
                 dt = t_end - t;

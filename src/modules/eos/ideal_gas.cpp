@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace {
@@ -124,6 +125,24 @@ public:
         return err;
     }
 
+    void sound_speed(Q q, double* result) const override {
+        pressure_by_conservative(q, result);
+        for (std::size_t i = 0; i < q.N; ++i) {
+            result[i] = std::sqrt(gamma_ * result[i] / q.rho[i]);
+        }
+    }
+
+    void sound_speed(const vec& H, const vec& u, vec& c) const override {
+        for (std::size_t i = 0; i < H.size(); ++i) {
+            const double c2 = (gamma_ - 1.0) * (H[i] - 0.5 * u[i] * u[i]);
+            if (!positive(c2)) {
+                throw std::runtime_error("invalid value in cell: Roe sound speed at face " + std::to_string(i));
+            }
+            c[i] = std::sqrt(c2);
+        }
+    }
+
+
     // Проверка энтропийной функции
     int entropy_function(W w, double* result) const override {
         // Ошибка пустых входных (код -1)
@@ -183,6 +202,25 @@ public:
         return err;
     }
 
+
+
+    void pressure_by_conservative(Q q, double* result) const override {
+        for (std::size_t i = 0; i < q.N; ++i) {
+            const double r = q.rho[i];
+            if (!positive(r)) {
+                throw std::runtime_error("invalid value in cell: density at " + std::to_string(i));
+            }
+
+            const double ru = q.rho_u[i];
+            const double p = (gamma_ - 1.0) * (q.rho_e[i] - 0.5 * ru * (ru / r));
+            if (!positive(p)) {
+                throw std::runtime_error("invalid value in cell: pressure at " + std::to_string(i));
+            }
+            if (result) {
+                result[i] = p;
+            }
+        }
+    }
 
 
     // Переход от примитивных к консервативным

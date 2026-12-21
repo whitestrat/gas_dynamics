@@ -11,8 +11,7 @@ from riemann_problem import RiemannProblem
 TORO = Path("python/test/toro.json")
 PROFILE_FIELDS = ("density", "velocity", "pressure", "internal_energy")
 
-CFL_G_GKR_DEFAULT = 1.0
-CFL_GK_DEFAULT = 0.4
+DEFAULT_CFL = {"godunov_kolgan": 0.4, "eno3": 0.4, "weno5": 0.4}
 
 
 def write_json(path, data):
@@ -93,6 +92,10 @@ def solver_config(directory, inputs, case, suite, module, cfl):
     solver = {"name": module}
     solver_options = suite.get("solver_options", {})
     options = solver_options.get(module)
+    if module in ("eno3", "weno5"):
+        solver["name"] = "eno"
+        options = dict(options or {})
+        options["weighted"] = "true" if module == "weno5" else "false"
     if options:
         solver["options"] = options
 
@@ -108,7 +111,7 @@ def solver_config(directory, inputs, case, suite, module, cfl):
             "eos": "ideal_gas",
             "eos_params": {"gamma": case["gamma"]},
             "riemann_solver": suite.get("riemann_solver", "exact"),
-            "riemann_params": suite["riemann_params"],
+            "riemann_params": suite.get("riemann_params", []),
         },
     }
 
@@ -121,7 +124,10 @@ def select_cfl_values(spec, group, scheme, n, selected_series):
     cfl_by_solver = group.get("CFL_by_solver", {})
 
     if scheme in cfl_by_solver:
-        return cfl_by_solver[scheme], None
+        values = cfl_by_solver[scheme]
+        if isinstance(values, dict):
+            return [values[str(n)]], None
+        return values, None
 
     if "CFL" in group:
         return group["CFL"], None
@@ -133,9 +139,7 @@ def select_cfl_values(spec, group, scheme, n, selected_series):
     if source and source["series"] in selected_series:
         return [None], source
 
-    if scheme == "godunov_kolgan":
-        return [CFL_GK_DEFAULT], None
-    return [CFL_G_GKR_DEFAULT], None
+    return [DEFAULT_CFL.get(scheme, 1.0)], None
 
 
 def plan_series(name, spec, suite, selected_series):
@@ -143,13 +147,15 @@ def plan_series(name, spec, suite, selected_series):
     runs = []
     for group in spec["runs"]:
         
-        variable_cfl = "CFL_by_N" in group
+        cfl_by_solver = group.get("CFL_by_solver", {})
         
         for test in group["tests"]:
             
             reference_case = "entropy_wave" if test == "smooth_variable_cfl" else test
             
             for scheme in suite["solvers"]:
+                scheme_cfl = cfl_by_solver.get(scheme)
+                variable_cfl = "CFL_by_N" in group or isinstance(scheme_cfl, dict)
                 base = Path(name) / test / scheme
 
                 for n in group["N"]:
