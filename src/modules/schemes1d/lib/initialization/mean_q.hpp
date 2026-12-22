@@ -10,7 +10,7 @@ void init_states(const vec& rho, const vec& u, const vec& P, Q q, EOS* EoS){
     Container w_point_c; w_point_c.alocate(3*N);
     W w_point; w_point.link(w_point_c);
     Q q_point; q_point.link(q_point_c);
-
+    
     for (size_t i = 0; i < N; i++) {
         for (size_t j = 0; j < 3; j++) {
             w_point.rho[3*i + j] = rho[4*i + j + 1];

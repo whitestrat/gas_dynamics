@@ -2,17 +2,16 @@
 #include "../../../../lib/data_struct.hpp"
 #include <cmath>
 #include <algorithm>
-#include <stdexcept>
 
-using slopes_f = void(*)(W w, const Mesh& mesh, W& result);
-using max_recon_f = size_t(*)(W w, const Mesh& mesh, W& result);
+using slopes_f = void(*)(const W& w, const Mesh& mesh, W& result);
+using max_recon_f = size_t(*)(const W& w, const Mesh& mesh, W& result);
 
 inline double minmod(double a, double b) noexcept {
     if (std::signbit(a) != std::signbit(b)) return 0.0;
     return (std::fabs(a) < std::fabs(b)) ? a : b;
 }
 
-void slopes_minmod(W w, const Mesh& mesh, W& result){
+void slopes_minmod(const W& w, const Mesh& mesh, W& result){
     double tmp1; double tmp2;
     for(size_t j = 0; j < 3; j++){
         result[j][0] = (w[j][1]-w[j][0])*2.0/(mesh.x[2] - mesh.x[0]);
@@ -26,7 +25,7 @@ void slopes_minmod(W w, const Mesh& mesh, W& result){
     }
 }
 
-void zero_slopes(W w, const Mesh&, W& result){
+void zero_slopes(const W& w, const Mesh& mesh, W& result){
     for(size_t j = 0; j < 3; j++){
         for(size_t i = 0; i < w.N; i++){
             result[j][i] = 0.0;
@@ -34,17 +33,17 @@ void zero_slopes(W w, const Mesh&, W& result){
     }
 }
 
-void slopes_vanLeer(W w, const Mesh& mesh, W& result){
+void slopes_vanLeer(const W& w, const Mesh& mesh, W& result){
     double left; double central; double right;
-
+    
     for(size_t j = 0; j < 3; j++){
-        result[j][0] = (w[j][1]-w[j][0])*2.0/(mesh.x[1] - mesh.x[0]);;
+        result[j][0] = (w[j][1]-w[j][0])*2.0/(mesh.x[1] - mesh.x[0]);; 
         result[j][w.N-1] = (w[j][w.N-1]-w[j][w.N-2])*2.0/(mesh.x[w.N] - mesh.x[w.N-1]);
         for(size_t i = 1; i < w.N-1; i++){
             left = (w[j][i]-w[j][i-1])*2.0/(mesh.x[i+1] - mesh.x[i]);
             right = (w[j][i+1]-w[j][i])*2.0/(mesh.x[i+1] - mesh.x[i]);
             central = (w[j][i+1]-w[j][i-1])*2.0/(mesh.x[i+2] + mesh.x[i+1] - mesh.x[i] - mesh.x[i-1]) ;
-
+            
             result[j][i] = minmod(central, minmod(left, right));
         }
     }
@@ -55,7 +54,8 @@ bool is_close(double a, double b, double rtol = 1e-14, double atol = 1e-30){
     return std::abs(a - b) <= std::max(atol, rtol * std::max(std::abs(a), std::abs(b)));
 }
 
-size_t semenov(W w, const Mesh& mesh, W& result){
+// CHECK: SEMENOV_LIMIT
+size_t semenov(const W& w, const Mesh& mesh, W& result){
     //Проходим и увеличиваем наклоны где это возможно
     size_t iter_number = 0;
     for(size_t j = 0; j < 3; j++){
@@ -81,7 +81,7 @@ size_t semenov(W w, const Mesh& mesh, W& result){
                 //Новый наклон
                 new_s = 2.0*std::copysign(std::max(0.0, m), d_r) / (mesh.x[i+1] - mesh.x[i]);
 
-
+                
             }
             else{
                 new_s = 0.0;
@@ -99,7 +99,7 @@ size_t semenov(W w, const Mesh& mesh, W& result){
     return iter_number;
 }
 
-size_t simultaneous_tilt(W w, const Mesh& mesh, W& result){
+size_t simultaneous_tilt(const W& w, const Mesh& mesh, W& result){
     size_t iter_number = 0;
     const size_t N = w.N;
 
@@ -146,7 +146,7 @@ size_t simultaneous_tilt(W w, const Mesh& mesh, W& result){
 }
 
 //Получить значения по имеющимся приращениям
-void reconstruct_values(W w, W slopes, const Mesh& mesh, W& left, W& right){
+void reconstruct_values(const W w, const W slopes, const Mesh mesh, W left, W right){
     for(size_t j = 0; j < 3; j++){
         for(size_t i = 0; i < w.N; i++){
                 left[j][i] = w[j][i] - slopes[j][i]*0.5*(mesh.x[i+1] - mesh.x[i]);
@@ -188,14 +188,12 @@ bool choose_max_recon_f(std::unordered_map<std::string, std::string>& options, m
             return false;
         }
         else{
-            throw std::runtime_error("unknown max reconstruction type" + options["use_max_reconstruction"]);
+            throw std::runtime_error("unknown max reconstruction type" + options["reconstruction"]);
         }
     }
     func = nullptr;
     return false;
 }
-
-// Обе грани на периодическом стыке используют одинаковые состояния.
 inline void match_periodic_faces(W left, W right){
     const size_t last = left.N - 1;
     for(size_t j = 0; j < 3; j++){

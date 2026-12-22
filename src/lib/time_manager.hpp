@@ -2,7 +2,6 @@
 #include "data_struct.hpp"
 #include <stdexcept>
 #include <chrono>
-#include <cmath>
 
 constexpr const double BIG_NUMBER = 1e20;
 
@@ -59,12 +58,12 @@ public:
         }
         return dt*CFL;
     }
-
+    // CHECK: CFL_DT
     double dt_CFL(Q q, vec& a, Mesh mesh, double CFL){
         double dt = BIG_NUMBER;
+        double probe = 0.0;
         for(size_t i = 0; i < q.N; i++){
-            double u = q.rho_u[i] / q.rho[i];
-            double probe = (mesh.x[i+1] - mesh.x[i]) / (std::abs(u) + a[i]);
+            probe = (mesh.x[i+1] - mesh.x[i])/(std::abs(q.rho_u[i]/q.rho[i]) + a[i]);
             if(probe < dt){
                 dt = probe;
             }
@@ -72,16 +71,11 @@ public:
         return dt*CFL;
     }
 
-    //Выбор шага по времени
-    template<typename State>
-    double dt(State state, vec& a, Mesh mesh, double CFL){
-        return choose_dt(dt_CFL(state, a, mesh, CFL));
-    }
-
+    //Выбирает шаг по времени исходя их условий для записи и конечного времени
     double choose_dt(double dt){
         if(t_end - t - dt <= 1e-12*t_end){
-                _should_write = true;
-                dt = t_end - t;
+            _should_write = true;
+            dt = t_end - t;
         }
         if(out_by_time){
             if(time_counter+dt >= time_interval){
@@ -107,6 +101,12 @@ public:
             return dt;
         }
         throw std::runtime_error("Indefinite out step");
+    }
+    //Выбор шага по времени
+    template<typename T>
+    double dt(T state, vec& a, Mesh mesh, double CFL){
+        double dt = dt_CFL(state, a, mesh, CFL);
+        return choose_dt(dt);
     }
 
     bool continue_calc(){

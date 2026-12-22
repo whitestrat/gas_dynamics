@@ -173,6 +173,7 @@ logs/
 Thumbs.db
 Thumbs.db:encryptable
 Desktop.ini
+*:Zone.Identifier
 $RECYCLE.BIN/
 
 # Linux

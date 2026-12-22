@@ -3,8 +3,8 @@
 #include <fstream>
 #include <string>
 #include <exception>
-#include <cmath>
 #include <ctime>
+#include <cmath>
 #include <unordered_map>
 
 #include "../lib/nlohmann_json.hpp"
@@ -96,7 +96,7 @@ int main(int argc, const char* argv[]){
 
         t_end = config["time"]["t_end"].get<double>();
         CFL = config["time"]["CFL"].get<double>();
-        if (!std::isfinite(CFL) || CFL <= 0.0) {
+        if (!std::isfinite(CFL) || CFL <= 0.0) {     
             throw std::invalid_argument("CFL must be positive number");
         }
         if(config["time"].contains("out_time_interval")){
@@ -110,7 +110,7 @@ int main(int argc, const char* argv[]){
             out_step_interval = config["time"]["out_step_interval"].get<size_t>();
         } 
 
-        if(config["time"].contains("latest_step_only")){
+        if(config["time"].value("latest_step_only", false)){
             out_time_interval = t_end;
             out_by_step = false;
             out_by_time = true;
@@ -126,14 +126,18 @@ int main(int argc, const char* argv[]){
         for (const auto& x : config["modules"]["eos_params"]){
             eos_params.push_back(x.get<double>());
         }
-        riemann_solver_name = config["modules"].value("riemann_solver", "none");
+        if(config["modules"].contains("riemann_solver")){
+            riemann_solver_name = config["modules"]["riemann_solver"];
+            for (const auto& x : config["modules"]["riemann_params"]){
+                riemann_params.push_back(x.get<double>());
+            }
+        }
+        else{
+            riemann_solver_name = "none";
+        }
         if (riemann_solver_name == "none" && solver_name != "maccormack") {
-            throw std::invalid_argument("Для этой схемы нужен решатель Римана.");
+            throw std::invalid_argument("Set the Riemann solver for " + solver_name);
         }
-        for (const auto& x : config["modules"]["riemann_params"]){
-            riemann_params.push_back(x.get<double>());
-        }
-
 
 
     }catch(const json::exception& e){
@@ -151,12 +155,22 @@ int main(int argc, const char* argv[]){
             eos_name+".so", eos_intf::create_f_name, eos_intf::delete_f_name,
             eos_params.data(), eos_params.size());
         //Решатель Римана
-        std::unique_ptr<RiemannSolver, delete_solver_f> Riem(nullptr, nullptr);
-        if (riemann_solver_name != "none") {
+        std::unique_ptr<RiemannSolver, delete_solver_f>
+        Riem(nullptr, nullptr);
+
+        if(riemann_solver_name != "none"){
+
             Riem = ModuleLoader::import_class<riemann_interface::Class>(
-                riemann_solver_name + ".so", riemann_interface::create_f_name,
-                riemann_interface::delete_f_name);
-            Riem->init(EoS.get(), riemann_params.data(), riemann_params.size());
+                riemann_solver_name + ".so",
+                riemann_interface::create_f_name,
+                riemann_interface::delete_f_name
+            );
+
+            Riem->init(
+                EoS.get(),
+                riemann_params.data(),
+                riemann_params.size()
+            );
         }
         //Граничные условия
         auto bc_left = ModuleLoader::import_class<bc1d_intf::Class>(
@@ -210,9 +224,6 @@ int main(int argc, const char* argv[]){
         if (rho_0.size() != initial_size || u_0.size() != initial_size || P_0.size() != initial_size) {
             throw std::invalid_argument("Размеры сетки и начальных данных не совпадают.");
         }
-        if (!std::isfinite(CFL) || CFL <= 0.0) {
-            throw std::invalid_argument("CFL должно быть положительным числом.");
-        }
         for (size_t i = 0; i < Np; ++i) {
             if (!(x_0[i + 1] > x_0[i]) || !std::isfinite(x_0[i + 1]) ||
                 !std::isfinite(x_0[i])) {
@@ -245,6 +256,7 @@ int main(int argc, const char* argv[]){
                     &tm, solver_options);
         
         std::size_t steps = 0;
+        const auto output_before = writer->layer_output_ticks;
         const auto loop_start = std::clock();
         std::exception_ptr failure;
         try {
@@ -255,7 +267,7 @@ int main(int argc, const char* argv[]){
         } catch (...) {
             failure = std::current_exception();
         }
-        const auto loop_ticks = std::clock() - loop_start - writer->layer_output_ticks;
+        const auto loop_ticks = std::clock() - loop_start - (writer->layer_output_ticks - output_before);
         writer->write_constants({
             {"cpu_s", static_cast<double>(loop_ticks) / CLOCKS_PER_SEC},
             {"steps", static_cast<double>(steps)}

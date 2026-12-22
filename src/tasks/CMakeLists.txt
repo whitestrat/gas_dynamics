@@ -1,4 +1,4 @@
-add_executable(riemann_problem riemann_problem.cpp)
+add_executable(riemann_problem riemann.cpp)
 target_link_libraries(riemann_problem PRIVATE gd_headers "${CMAKE_DL_LIBS}")
 add_dependencies(riemann_problem ideal_gas exact write_csv)
 set_target_properties(riemann_problem PROPERTIES BUILD_RPATH "$ORIGIN/../modules")

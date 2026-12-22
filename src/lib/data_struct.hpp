@@ -4,7 +4,7 @@
 using vec = std::vector<double>;
 
 struct Mesh{
-    double* x;
+    double* x = nullptr;
     std::size_t N; //Число граней
 
     Mesh shift(size_t n) const {
@@ -24,9 +24,9 @@ struct Container{
 };
 
 struct W{ //Примитивные переменные
-    double* rho;
-    double* u;
-    double* P;
+    double* rho = nullptr;
+    double* u = nullptr;
+    double* P = nullptr;
     std::size_t N;
 
     double* arr[3] = {rho, u, P};
@@ -54,12 +54,15 @@ struct W{ //Примитивные переменные
     double* operator[](size_t n){
         return arr[n];
     }
+    const double* operator[](size_t n)  const  {
+        return arr[n];
+    }
 };
 
 struct Q{ //Консервативные переменные
-    double* rho;
-    double* rho_u;
-    double* rho_e;
+    double* rho = nullptr;
+    double* rho_u = nullptr;
+    double* rho_e = nullptr;
     std::size_t N;
     double* arr[3] = {rho, rho_u, rho_e};
     Q shift(size_t n) const {
@@ -88,9 +91,9 @@ struct Q{ //Консервативные переменные
 };
 
 struct F {
-    double*     F_m;
-    double*     F_imp;
-    double*     F_e;
+    double*     F_m = nullptr;
+    double*     F_imp = nullptr;
+    double*     F_e = nullptr;
     std::size_t N;   // число граней
     double* arr[3] = {F_m, F_imp, F_e};
 

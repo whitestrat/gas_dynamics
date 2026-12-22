@@ -34,6 +34,6 @@ public:
 
 namespace lagrange_schemes_intf {
     using Class = LagrangeSolver;
-    constexpr const char* create_f_name = "create_lagrange_solver";
-    constexpr const char* delete_f_name = "destroy_lagrange_solver";
+    constexpr const char* create_f_name = "create_solver";
+    constexpr const char* delete_f_name = "destroy_solver";
 }

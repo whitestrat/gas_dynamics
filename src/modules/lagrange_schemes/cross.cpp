@@ -300,7 +300,7 @@ private:
     }
 
     // CHECK: CROSS_ENERGY
-    // Недивергентная форма из расчета на Python
+    // Недивергентная форма
     void epsilon_n_plus1() {
         for (std::size_t i = 0; i < N; ++i) {
             const double dV = V_new[i] - V[i];
@@ -404,7 +404,7 @@ private:
 
         // УрС получает состояние в системе отсчета ячейки
         Q q{rho_new.data(), rho_u.data(), rho_E.data(), N};
-        eos->pressure_by_conservative(q, P_new.data());
+        eos->pressure(q, P_new.data());
     }
 
     void c_n_plus1() {
@@ -481,7 +481,7 @@ private:
 
 extern "C" {
 
-LagrangeSolver* create_lagrange_solver() noexcept {
+LagrangeSolver* create_solver() noexcept {
     try {
         return new CrossSolver();
     } catch (...) {
@@ -489,7 +489,7 @@ LagrangeSolver* create_lagrange_solver() noexcept {
     }
 }
 
-void destroy_lagrange_solver(LagrangeSolver* solver) noexcept {
+void destroy_solver(LagrangeSolver* solver) noexcept {
     delete solver;
 }
 

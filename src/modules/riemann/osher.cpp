@@ -15,7 +15,7 @@ inline bool positive(double v) { return std::isfinite(v) && v > 0.0; }
 
 // При разрушении расчета выбрасывается соответствующая ошибка
 void calc_error(const char* message, std::size_t i) {
-    throw std::runtime_error(std::string("RiemannOsher:: ") + message + " at index " + std::to_string(i));
+    throw std::runtime_error(std::string("invalid value in cell: RiemannOsher:: ") + message + " at index " + std::to_string(i));
 }
 
 
@@ -68,7 +68,7 @@ public:
 
         const std::size_t count = osher_faces.size(); // Количество граней с разрывом
         if (count == 0) { // Нет разрыва
-            standart_flux(wL, result);
+            eos_->flows(wL, result);
             return 0;
         }
         if (count == nf) { // Поток Ошера на всех гранях
@@ -109,7 +109,7 @@ public:
             }
         }
 
-        standart_flux(smooth, result, smooth_faces.data());
+        eos_->flows(smooth, result, smooth_faces.data());
         solve_osher(left, right, result, osher_faces.data());
         return count;
     }
@@ -264,38 +264,8 @@ private:
 
 
 
-    // Стандартный поток (нет разрыва)
-    void standart_flux(W w, F result, const std::size_t* face_ind = nullptr) const {
-        if (!result.F_m || !result.F_imp || !result.F_e) {
-            throw std::invalid_argument("RiemannOsher:: standart_flux: empty result");
-        }
-
-        std::vector<double> E(w.N);
-        eos_->total_energy(w, E.data());
-
-        for (std::size_t i = 0; i < w.N; ++i) {
-            std::size_t face = i;
-            if (face_ind != nullptr) {
-                face = face_ind[i];
-            }
-
-            double rho = w.rho[i], u = w.u[i], p = w.P[i];
-            double F_m = rho * u;
-            double F_imp = rho * u * u + p;
-            double F_e = (rho * E[i] + p) * u;
-
-            if (!ok(F_m) || !ok(F_imp) || !ok(F_e)) {
-                calc_error("standart_flux: destruction flux", face);
-            }
-
-            result.F_m[face] = F_m;
-            result.F_imp[face] = F_imp;
-            result.F_e[face] = F_e;
-        }
-    }
-
-
     // Поток Ошера через грани (разрыв)
+    // CHECK: RIEMANN_OSHER
     void solve_osher(W wL, W wR, F result, const std::size_t* face_ind = nullptr) const {
 
         const std::size_t nf = wL.N; // Число граней поданых на решение (не вся сетка)
@@ -331,10 +301,10 @@ private:
         FR.link(FR_data);
         flux.link(flux_data);
 
-        standart_flux(wL, FL);
-        standart_flux(wA, FA);
-        standart_flux(wB, FB);
-        standart_flux(wR, FR);
+        eos_->flows(wL, FL);
+        eos_->flows(wA, FA);
+        eos_->flows(wB, FB);
+        eos_->flows(wR, FR);
 
 
         // Начальный поток - левый

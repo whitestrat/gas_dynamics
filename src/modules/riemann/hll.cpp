@@ -15,7 +15,7 @@ inline bool positive(double v) { return std::isfinite(v) && v > 0.0; }
 
 // При разрушении расчета выбрасывается соответствующая ошибка
 void calc_error(const char* message, std::size_t i) {
-    throw std::runtime_error(std::string("RiemannHLL:: ") + message + " at index " + std::to_string(i));
+    throw std::runtime_error(std::string("invalid value in cell: RiemannHLL:: ") + message + " at index " + std::to_string(i));
 }
 
 
@@ -72,7 +72,7 @@ public:
 
         const std::size_t count = hll_faces.size(); // Количество граней с разрывом
         if (count == 0) { // Нет разрыва
-            standart_flux(wL, result);
+            eos_->flows(wL, result);
             return 0;
         }
         if (count == nf) { // Поток HLL на всех гранях
@@ -113,7 +113,7 @@ public:
             }
         }
 
-        standart_flux(smooth, result, smooth_faces.data());
+        eos_->flows(smooth, result, smooth_faces.data());
         solve_hll(left, right, result, hll_faces.data());
         return count;
     }
@@ -121,9 +121,10 @@ public:
 
 
 private:
+    // CHECK: RIEMANN_HLL
     // Оценка Дэвиса
     void speeds_davis(W wL, W wR, const double* aL, const double* aR,
-                      double* S_L, double* S_R, const std::size_t*) const {
+                      double* S_L, double* S_R, const std::size_t* face_ind) const {
         for (std::size_t i = 0; i < wL.N; ++i) {
             S_L[i] = std::fmin(wL.u[i] - aL[i], wR.u[i] - aR[i]);
             S_R[i] = std::fmax(wL.u[i] + aL[i], wR.u[i] + aR[i]);
@@ -180,7 +181,7 @@ private:
 
     // Оценка по давлению
     void speeds_pressure(W wL, W wR, const double* aL, const double* aR,
-                         double* S_L, double* S_R, const std::size_t*) const {
+                         double* S_L, double* S_R, const std::size_t* face_ind) const {
 
         GuessInput in{wL.rho, wR.rho, wL.u, wR.u, wL.P, wR.P, aL, aR, wL.N};
 
@@ -190,6 +191,11 @@ private:
         guess_pressure(in, p_star.data());
 
         for (std::size_t i = 0; i < nf; ++i) {
+            std::size_t face = i;
+            if (face_ind != nullptr) {
+                face = face_ind[i];
+            }
+
             S_L[i] = wL.u[i] - aL[i];
             S_R[i] = wR.u[i] + aR[i];
 
@@ -204,36 +210,6 @@ private:
         }      
     }
 
-
-    // Стандартный поток (нет разрыва)
-    void standart_flux(W w, F result, const std::size_t* face_ind = nullptr) const {
-        if (!result.F_m || !result.F_imp || !result.F_e) {
-            throw std::invalid_argument("RiemannHLL:: standart_flux: empty result");
-        }
-
-        std::vector<double> E(w.N);
-        eos_->total_energy(w, E.data());
-
-        for (std::size_t i = 0; i < w.N; ++i) {
-            std::size_t face = i;
-            if (face_ind != nullptr) {
-                face = face_ind[i];
-            }
-
-            double rho = w.rho[i], u = w.u[i], p = w.P[i];
-            double F_m = rho * u;
-            double F_imp = rho * u * u + p;
-            double F_e = (rho * E[i] + p) * u;
-
-            if (!ok(F_m) || !ok(F_imp) || !ok(F_e)) {
-                calc_error("standart_flux: destruction flux", face);
-            }
-
-            result.F_m[face] = F_m;
-            result.F_imp[face] = F_imp;
-            result.F_e[face] = F_e;
-        }
-    }
 
 
     // Поток HLL через грани (разрыв)
@@ -255,8 +231,8 @@ private:
         // Консервативные переменные и стандартные потоки с обеих сторон
         eos_->to_conservative(wL, QL);
         eos_->to_conservative(wR, QR);
-        standart_flux(wL, FL);
-        standart_flux(wR, FR);
+        eos_->flows(wL, FL);
+        eos_->flows(wR, FR);
 
         // Скорости звука и выбор оценки крайних волн
         std::vector<double> aL(nf), aR(nf), S_L(nf), S_R(nf);

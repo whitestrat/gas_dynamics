@@ -3,6 +3,7 @@
 #include "lib/initialization/mean_q.hpp"
 #include "lib/reconstruction/linear_reconstruction.hpp"
 
+// CHECK: GKR_PREDICTOR
 class GKRSolver : public Solver{
     Mesh mesh;
     EOS* EoS;
@@ -34,8 +35,6 @@ class GKRSolver : public Solver{
     Container right_states;
     W wr;
 
-    Container conserv;
-
     Container flows;
     F f;
 
@@ -49,15 +48,15 @@ class GKRSolver : public Solver{
     size_t N;
 public:
     GKRSolver() : Solver(/*order*/2){}
-    void init(const vec x0, const vec rho0, const vec u0, const vec P0,
-              EOS* _EoS, RiemannSolver* _Riem,
-              BC1d* _bc_left, BC1d* _bc_right,
-              Writer* _writer, TimeManager* _tm,
+    void init(const vec x0, const vec rho0, const vec u0, const vec P0, 
+              EOS* _EoS, RiemannSolver* _Riem, 
+              BC1d* _bc_left, BC1d* _bc_right, 
+              Writer* _writer, TimeManager* _tm, 
               std::unordered_map<std::string, std::string>& options) override {
             //Задаём сетку с фиктивными ячейками
             size_t order = get_order();
             N = x0.size()-1+2*order;
-
+            
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
 
@@ -74,22 +73,19 @@ public:
             w_c.alocate(N); w.link(w_c);
             EoS->to_primitive(q.shift(order), w.shift(order));
 
-            bc_left->fill_left(mesh, w, order);
-            bc_right->fill_right(mesh, w, order);
-
             size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np},
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
+                WriterColumn{"density", w.rho+order}, 
+                WriterColumn{"velocity", w.u+order},
+                WriterColumn{"pressure", w.P+order}
             };
             vec centers(Np);
             for(size_t i = 0; i < Np; i++){
                 centers[i] = 0.5*(x0[i+1] + x0[i]);
             }
-            writer->write_space(Np, {{"x", centers.data(), Np}});
+            writer->write_space(Np, {{"x", centers.data()}});
             write(0.0, 0.0, 0.0, 0.0, 0.0);
-
+            
             choose_slopes_f(options, slopes);
             use_max_recon = choose_max_recon_f(options, max_recon);
 
@@ -104,9 +100,6 @@ public:
 
             right_states.alocate(N);
             wr.link(right_states);
-
-            conserv.alocate(N-2*(order-1));
-            q.link(conserv);
             
             flows.alocate(N-2*order+1);
             f.link(flows);
@@ -115,9 +108,8 @@ public:
             tilde_w.link(tilde_w_container);
 
             //Вычисляем то, что можно посчитать один раз
-            if(mesh.N != w.N + 1){
-                throw std::runtime_error("Mesh and states data size mismatch");
-            }
+            bc_left->fill_left(mesh, w, order);
+            bc_right->fill_right(mesh, w, order);
             delta_x = vec(N);
             for(size_t i = 0; i < N; i++){
                 delta_x[i]  = mesh.x[i+1] - mesh.x[i];
@@ -141,27 +133,36 @@ public:
             recon_iter = max_recon(w, mesh, sl);
         }
         auto t1 = tm->now();
-        W left = wl.shift(1);
-        W right = wr.shift(1);
-        reconstruct_values(w.shift(1), sl.shift(1), mesh.shift(1), left, right);
+        reconstruct_values(w, sl, mesh, wl, wr);
 
         //Потоки через значения на границах
         vec Er(N-2*(order-1));
         vec El(N-2*(order-1));
-        EoS -> total_energy(right, Er.data());
-        EoS -> total_energy(left, El.data());
+        EoS->total_energy(wr.shift(1), Er.data());
+        EoS->total_energy(wl.shift(1), El.data());
 
         //Обновляем состояния через консервативные переменные
-        EoS->to_conservative(w.shift(order-1), q);
-        for(size_t i = 0; i < N-2*(order-1); i++){
-            double dt_dx = dt/delta_x[i+1];
-            q.rho[i] += dt_dx*(left.rho[i]*left.u[i] - right.rho[i]*right.u[i]);
-            q.rho_u[i] += dt_dx*(left.rho[i]*left.u[i]*left.u[i] + left.P[i]
-                            - right.rho[i]*right.u[i]*right.u[i] - right.P[i]);
-            q.rho_e[i] += dt_dx*((left.P[i] + left.rho[i] * El[i])*left.u[i]
-                            - (right.P[i] + right.rho[i] * Er[i])*right.u[i]);
+        EoS->to_conservative(w.shift(1), q.shift(1));
+
+        for(size_t i = 1; i < N-1; i++){
+            double dt_dx = dt/delta_x[i];
+
+            q.rho[i] += dt_dx*(
+                wl.rho[i]*wl.u[i] -
+                wr.rho[i]*wr.u[i]
+            );
+
+            q.rho_u[i] += dt_dx*(
+                wl.rho[i]*wl.u[i]*wl.u[i] + wl.P[i]
+                - wr.rho[i]*wr.u[i]*wr.u[i] - wr.P[i]
+            );
+
+            q.rho_e[i] += dt_dx*(
+                (wl.P[i] + wl.rho[i]*El[i-1])*wl.u[i]
+                - (wr.P[i] + wr.rho[i]*Er[i-1])*wr.u[i]
+            );
         }
-        EoS->to_primitive(q, tilde_w);
+        EoS->to_primitive(q.shift(1), tilde_w);
         
         //Получаем состоние на полушаге
         for(size_t i = 0; i < N-2*(order-1); i++){
@@ -170,23 +171,27 @@ public:
             }
         }
         auto t2 = tm->now();
-        reconstruct_values(tilde_w, sl.shift(1), mesh.shift(1), left, right);
+        reconstruct_values(tilde_w, sl.shift(1), mesh.shift(1), wl.shift(1), wr.shift(1));
         auto t3 = tm->now();
         //Потоки
         if(use_max_recon && bc_left->is_periodic() && bc_right->is_periodic()){
-            match_periodic_faces(left, right);
+            match_periodic_faces(wl.shift(1), wr.shift(1));
         }
-        Riem -> flux_S0(right-1, left+1, f);
+        Riem->flux_S0(wr.shift(1)-1, wl.shift(1)+1, f);
         auto t4 = tm->now();
         //Обновление только физических ячеек
-        EoS->to_conservative(w.shift(order-1), q);
-        Q q_tmp = q.shift(1);
-        for(size_t i = 0; i < N-2*order; i++){
+        // Обновление физических ячеек
+        EoS->to_conservative(w.shift(order), q.shift(order));
+
+        for(size_t i = order; i < N-order; i++){
             for(size_t j = 0; j < 3; j++){
-                q_tmp[j][i] += dt/delta_x[i+2]*(f[j][i] - f[j][i+1]);
+                q[j][i] += dt/delta_x[i]*(
+                    f[j][i-order] - f[j][i-order+1]
+                );
             }
         }
-        EoS->to_primitive(q_tmp, w.shift(order));
+
+        EoS->to_primitive(q.shift(order), w.shift(order));
         auto t5 = tm->now();
         double reconstruct_time = tm->to_ms(t1 - t0) + tm->to_ms(t3 - t2);
         double predictor_time = tm->to_ms(t2 - t1);

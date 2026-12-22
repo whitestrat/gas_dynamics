@@ -3,6 +3,7 @@
 #include <cmath>
 #include <chrono>
 
+// CHECK: GODUNOV_STEP
 class GodunovSolver : public Solver{
     Mesh mesh;
     EOS* EoS;
@@ -31,12 +32,12 @@ class GodunovSolver : public Solver{
 
 public:
     GodunovSolver() : Solver(/*order*/1){}
-    void init(const vec x0, const vec rho0, const vec u0, const vec P0,
-              EOS* _EoS, RiemannSolver* _Riem,
-              BC1d* _bc_left, BC1d* _bc_right,
-              Writer* _writer, TimeManager* _tm,
-              std::unordered_map<std::string, std::string>&) override {
-
+    void init(const vec x0, const vec rho0, const vec u0, const vec P0, 
+              EOS* _EoS, RiemannSolver* _Riem, 
+              BC1d* _bc_left, BC1d* _bc_right, 
+              Writer* _writer, TimeManager* _tm, 
+              std::unordered_map<std::string, std::string>& options) override {
+            
             size_t order = get_order();
             N = x0.size()-1+2*order;
             
@@ -56,20 +57,17 @@ public:
             w_c.alocate(N); w.link(w_c);
             EoS->to_primitive(q.shift(order), w.shift(order));
 
-            bc_left->fill_left(mesh, w, order);
-            bc_right->fill_right(mesh, w, order);
-
             size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np},
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
+                WriterColumn{"density", w.rho+order}, 
+                WriterColumn{"velocity", w.u+order},
+                WriterColumn{"pressure", w.P+order}
             };
             vec centers(Np);
             for(size_t i = 0; i < Np; i++){
                 centers[i] = 0.5*(x0[i+1] + x0[i]);
             }
-            writer->write_space(Np, {{"x", centers.data(), Np}});
+            writer->write_space(Np, {{"x", centers.data()}});
             write(0.0, 0.0);
 
             //Выделяем память под вспомогательные массивы
@@ -79,6 +77,8 @@ public:
             f.link(flows);
 
             //Вычисляем то, что можно посчитать один раз
+            bc_left->fill_left(mesh, w, order);
+            bc_right->fill_right(mesh, w, order);
             delta_x = vec(N);
             for(size_t i = 0; i < N; i++){
                 delta_x[i]  = mesh.x[i+1] - mesh.x[i];
@@ -90,7 +90,7 @@ public:
         EoS->sound_speed(w.shift(order), a.data());
         double dt = tm->dt(w.shift(order), a, mesh.shift(order), CFL);
        
-
+        
         //Применяем граничные условия
         bc_left->fill_left(mesh, w, order);
         bc_right->fill_right(mesh, w, order);
@@ -115,7 +115,7 @@ public:
         const double riem_time = tm->to_ms(t_riem - t_0);
         const double update_time = tm->to_ms(t_end - t_riem);
 
-
+        
 
         if(tm->should_write()){
             write(riem_time, update_time);

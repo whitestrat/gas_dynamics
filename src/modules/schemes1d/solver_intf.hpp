@@ -20,10 +20,10 @@ public:
         return order;
     }
 
-    virtual void init(const vec x0, const vec rho0, const vec u0, const vec P0,
-                      EOS* _EoS, RiemannSolver* _Riem,
-                      BC1d* _bc_left, BC1d* _bc_right,
-                      Writer* _writer, TimeManager* _tm,
+    virtual void init(const vec x0, const vec rho0, const vec u0, const vec P0, 
+                      EOS* _EoS, RiemannSolver* _Riem, 
+                      BC1d* _bc_left, BC1d* _bc_right, 
+                      Writer* _writer, TimeManager* _tm, 
                       std::unordered_map<std::string, std::string>& options) = 0;
     virtual void advance(double CFL) = 0; //Заполняет значения на n+1 слое
 };

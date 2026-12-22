@@ -52,13 +52,13 @@ class ENOSolver : public Solver{
 public:
     ENOSolver() : Solver(/*order*/3){}
 
-    void init(const vec x0, const vec rho0, const vec u0, const vec P0,
-              EOS* _EoS, RiemannSolver* _Riem,
-              BC1d* _bc_left, BC1d* _bc_right,
-              Writer* _writer, TimeManager* _tm,
+    void init(const vec x0, const vec rho0, const vec u0, const vec P0, 
+              EOS* _EoS, RiemannSolver* _Riem, 
+              BC1d* _bc_left, BC1d* _bc_right, 
+              Writer* _writer, TimeManager* _tm, 
               std::unordered_map<std::string, std::string>& options) override {
-
-
+            
+            
             size_t order = get_order();
             N = x0.size()-1+2*order;
             
@@ -78,20 +78,17 @@ public:
             w_c.alocate(N); w.link(w_c);
             EoS->to_primitive(q.shift(order), w.shift(order));
 
-            bc_left->fill_left(mesh, w, order);
-            bc_right->fill_right(mesh, w, order);
-
             size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np},
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
+                WriterColumn{"density", w.rho+order}, 
+                WriterColumn{"velocity", w.u+order},
+                WriterColumn{"pressure", w.P+order}
             };
             vec centers(Np);
             for(size_t i = 0; i < Np; i++){
                 centers[i] = 0.5*(x0[i+1] + x0[i]);
             }
-            writer->write_space(Np, {{"x", centers.data(), Np}});
+            writer->write_space(Np, {{"x", centers.data()}});
             write(0.0, 0.0, 0.0);
             
             if(options.contains("reconstruction_variables")){
@@ -129,8 +126,6 @@ public:
             //Выделяем память под вспомогательные массивы
             a = vec(Np);
 
-            EoS->to_conservative(w, q);
-
             tmp_q_c.alocate(N);
             tmp_q.link(tmp_q_c);
 
@@ -158,9 +153,11 @@ public:
         double dt = tm->dt(q.shift(order), a, mesh.shift(order), CFL);
         double dt_dx = dt/h;
        
+        // CHECK: RK3_SSP
         //Запускаем Рунге-Кутту
 
-
+        auto t0 = tm->now();
+        
         //Первый шаг
         //граничные условия
         bc_left->fill_left(mesh, q, order);
@@ -237,7 +234,7 @@ public:
     void check(){
         const auto order = get_order();
         for(size_t i = order; i < N-order; i++){
-            if(!std::isfinite(q.rho[i]) || q.rho[i] <= 0.0){
+            if(!std::isfinite(q.rho[i]) || q.rho[i] <= 0.0){ 
                 //Выдаём исключения
                 throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
             }

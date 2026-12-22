@@ -3,9 +3,9 @@
 #include "lib/initialization/mean_q.hpp"
 #include "lib/reconstruction/linear_reconstruction.hpp"
 
-
+// CHECK: KOLGAN_RECON
 class GodunovKolganSolver : public Solver{
-
+    
     Mesh mesh;
     EOS* EoS;
     RiemannSolver* Riem;
@@ -49,16 +49,16 @@ class GodunovKolganSolver : public Solver{
 public:
     GodunovKolganSolver(): Solver(/*order*/2){}
 
-    void init(const vec x0, const vec rho0, const vec u0, const vec P0,
-              EOS* _EoS, RiemannSolver* _Riem,
-              BC1d* _bc_left, BC1d* _bc_right,
-              Writer* _writer, TimeManager* _tm,
+    void init(const vec x0, const vec rho0, const vec u0, const vec P0, 
+              EOS* _EoS, RiemannSolver* _Riem, 
+              BC1d* _bc_left, BC1d* _bc_right, 
+              Writer* _writer, TimeManager* _tm, 
               std::unordered_map<std::string, std::string>& options) override {
 
-
+            
             size_t order = get_order();
             N = x0.size()-1+2*order;
-
+            
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
 
@@ -75,20 +75,17 @@ public:
             w_c.alocate(N); w.link(w_c);
             EoS->to_primitive(q.shift(order), w.shift(order));
 
-            bc_left->fill_left(mesh, w, order);
-            bc_right->fill_right(mesh, w, order);
-
             size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np},
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
+                WriterColumn{"density", w.rho+order}, 
+                WriterColumn{"velocity", w.u+order},
+                WriterColumn{"pressure", w.P+order}
             };
             vec centers(Np);
             for(size_t i = 0; i < Np; i++){
                 centers[i] = 0.5*(x0[i+1] + x0[i]);
             }
-            writer->write_space(Np, {{"x", centers.data(), Np}});
+            writer->write_space(Np, {{"x", centers.data()}});
             write(0.0, 0.0, 0.0, 0);
 
             choose_slopes_f(options, slopes);
@@ -113,6 +110,8 @@ public:
             if(mesh.N != w.N + 1){
                 throw std::runtime_error("Mesh and states data size mismatch");
             }
+            bc_left->fill_left(mesh, w, order);
+            bc_right->fill_right(mesh, w, order);
             delta_x = vec(N);
             for(size_t i = 0; i < N; i++){
                 delta_x[i]  = mesh.x[i+1] - mesh.x[i];
@@ -139,25 +138,23 @@ public:
         reconstruct_values(w, sl, mesh, wl, wr);
         auto t1 = tm->now();
         //Потоки
-        W left = wl.shift(order-1);
-        W right = wr.shift(order-1);
         if(use_max_recon && bc_left->is_periodic() && bc_right->is_periodic()){
-            match_periodic_faces(left, right);
+            match_periodic_faces(wl.shift(1), wr.shift(1));
         }
-        Riem->flux_S0(right-1, left+1, f);
+        Riem->flux_S0(wr.shift(1)-1, wl.shift(1)+1, f);
 
         auto t2 = tm->now();
 
         //Обновляем состояния через консервативные переменные
-        Q physical_q = q.shift(order);
-        EoS->to_conservative(w.shift(order), physical_q);
+        Q q_p = q.shift(order);
+        EoS->to_conservative(w.shift(order), q_p);
         
         for(size_t i = 0; i < N-2*order; i++){
             for(size_t j = 0; j < 3; j++){
-                physical_q[j][i] += dt/delta_x[i+order]*(f[j][i] - f[j][i+1]);
+                q_p[j][i] += dt/delta_x[i+order]*(f[j][i] - f[j][i+1]);
             }
         }
-        EoS->to_primitive(physical_q, w.shift(order));
+        EoS->to_primitive(q_p, w.shift(order));
 
         auto t3 = tm->now();
         double reconstruct_time = tm->to_ms(t1 - t0);

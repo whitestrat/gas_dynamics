@@ -1,9 +1,10 @@
-//Точное решение задачи Римана в центрах ячеек
-#include <cmath>
+//Одномерный газодинамический решатель, работает по методу Годунова и его модификаций
 #include <iostream>
 #include <fstream>
 #include <string>
 #include <exception>
+#include <cmath>
+#include <unordered_map>
 
 #include "../lib/nlohmann_json.hpp"
 #include "../lib/rapidcsv.h"
@@ -26,7 +27,7 @@ int main(int argc, const char* argv[]){
     }
     const std::string config_path = argv[1];
 
-    std::ifstream config_file(config_path);
+    std::fstream config_file(config_path);
     if(!config_file.is_open()) {
         std::cerr << "Cannot open config.json: " +  config_path  << std::endl;
         return 1;
@@ -68,7 +69,7 @@ int main(int argc, const char* argv[]){
 
         t_end = config["time"]["t_end"].get<double>();
         x0 = config.value("discontinuity", 0.0);
-        if (!std::isfinite(t_end) || t_end <= 0.0){
+        if (!std::isfinite(t_end) || t_end <= 0.0) {
             throw std::invalid_argument("t_end must be positive");
         }
 
@@ -131,8 +132,8 @@ int main(int argc, const char* argv[]){
         //Чтение сетки
         rapidcsv::Document mesh_file(mesh_path);
         vec mesh = mesh_file.GetColumn<double>("x");
-        if (mesh.size() < 2){
-            throw std::invalid_argument("Mesh must contain at least two nodes");
+        if (mesh.size() < 2) {
+            throw std::invalid_argument("Mesh must have at least two nodes");
         }
         size_t N = mesh.size() - 1;
 
@@ -140,11 +141,11 @@ int main(int argc, const char* argv[]){
         W w; w.link(w_c);
 
         std::vector<WriterColumn> layer = {
-                WriterColumn{"density", w.rho, N},
+                WriterColumn{"density", w.rho, N}, 
                 WriterColumn{"velocity", w.u, N},
                 WriterColumn{"pressure", w.P, N}
         };
-
+        
         vec centers(N); vec S(N);
         for (size_t i = 0; i < N; ++i) {
             centers[i] = 0.5 * (mesh[i] + mesh[i + 1]);
@@ -155,9 +156,23 @@ int main(int argc, const char* argv[]){
             S[i] = (centers[i] - x0)/t_end;
         }
 
-        //Получаем значения через W(S)
-        Riem -> primitive_S(left, right, S.data(), w);
+        // Начальные состояния слева и справа одинаковы для всех точек.
+        Container left_data, right_data;
+        left_data.alocate(N);
+        right_data.alocate(N);
+        W left_states, right_states;
+        left_states.link(left_data);
+        right_states.link(right_data);
+        for (size_t j = 0; j < 3; ++j) {
+            for (size_t i = 0; i < N; ++i) {
+                left_states[j][i] = left[j][0];
+                right_states[j][i] = right[j][0];
+            }
+        }
 
+        //Получаем значения через W(S)
+        Riem -> primitive_S(left_states, right_states, S.data(), w);
+        
         writer->remember(t_end);
         writer->write_layer(N, layer);
         writer->write();

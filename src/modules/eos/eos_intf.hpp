@@ -30,6 +30,10 @@ public:
     virtual int entropy_function(W w, double* result) const = 0;
 
     virtual int pressure(const double* rho, const double* e, double* result, std::size_t n) const = 0;
+    virtual void pressure(Q q, double* result) const = 0;
+    virtual void flows(W w, F result, const std::size_t* face_indices = nullptr) const = 0;
+    virtual void flows_by_conservative(Q q, F result) const = 0;
+
     virtual void pressure_by_conservative(Q q, double* result) const = 0;
 
     // Переходы между переменными

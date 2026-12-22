@@ -5,6 +5,8 @@
 
 class EOS;   // в modules/eos/eos_intf.hpp
 
+// CHECK: RIEMANN_FACTORY
+// Записывает только потоки F на гранях при S=0
 class RiemannSolver {
 public:
     virtual ~RiemannSolver() = default;
@@ -14,11 +16,10 @@ public:
     // Возвращает количество граней, на которых есть разрыв
     virtual std::size_t flux_S0(W wL, W wR, F result) const = 0;
 
-    // Одна пара начальных состояний и одно значение S на каждый элемент result.
+    // Для каждого элемента берём своё значение S.
     virtual void primitive_S(W, W, const double*, W) const {
         throw std::logic_error("Решатель не вычисляет точное решение при заданном S");
     }
-
 };
 
 using create_solver_f = RiemannSolver* (*)();
