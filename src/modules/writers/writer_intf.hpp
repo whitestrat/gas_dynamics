@@ -2,19 +2,21 @@
 
 #include <cstddef>
 #include <filesystem>
-#include <string_view>
+#include <string>
 #include <vector>
 
-struct WriterValue {
-    std::string_view name;
+struct Value {
+    std::string name;
     double value;
 };
 
-struct WriterColumn {
-    std::string_view name;
+struct Column {
+    std::string name;
     const double* data;
-    size_t N;
 };
+
+using WriterValue = Value;
+using WriterColumn = Column;
 
 class Writer {
 public:
@@ -23,16 +25,16 @@ public:
 
     // Папка расчёта, в которой лежит config.json.
     virtual void open(const std::filesystem::path& directory) = 0;
-    virtual void write_constants(const std::vector<WriterValue>& values) = 0;
-    virtual void write_space(std::size_t rows, const std::vector<WriterColumn>& columns) = 0;
+    virtual void write_constants(const std::vector<Value>& values) = 0;
+    virtual void write_space(std::size_t rows, const std::vector<Column>& columns) = 0;
 
     // Для каждого сохраняемого слоя запоминаем его время и скаляры.
     // Для записи только f_t этот метод можно вызывать без write_layer.
-    virtual void remember(double t, const std::vector<WriterValue>& values = {}) = 0;
+    virtual void remember(double t, const std::vector<Value>& values = {}) = 0;
 
     // Читаем rows элементов из каждого массива только во время вызова.
     //rows - можно считать фиксированным и хранить в WriterColumn
-    virtual void write_layer(std::size_t rows, const std::vector<WriterColumn>& columns) = 0;
+    virtual void write_layer(std::size_t rows, const std::vector<Column>& columns) = 0;
 
     // В конце расчёта сохраняем накопленную таблицу f_t.csv.
     virtual void write() = 0;
