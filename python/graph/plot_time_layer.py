@@ -24,5 +24,6 @@ def plot_time_layer(calc, *names, layer=-1):
         ax.plot(x, values[name], color=color, linewidth=2, label=name)
 
     if len(names) > 1:
-        ax.legend(labelcolor=DARK)
+        ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0,
+                  labelcolor=DARK)
     return fig, ax

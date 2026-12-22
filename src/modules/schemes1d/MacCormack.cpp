@@ -1,6 +1,8 @@
 #include "solver_intf.hpp"
-#include <algorithm>
 #include <cmath>
+#include <chrono>
+
+#include "lib/initialization/point_w.hpp"
 
 class MacCormackSolver : public Solver{
     Mesh mesh;
@@ -13,8 +15,9 @@ class MacCormackSolver : public Solver{
     BC1d* bc_left;
     BC1d* bc_right;
 
-    Container q_c;
+    Container q_c, w_c;
     Q q;
+    vec mesh_data;
 
     Container conserv_predictor;
     Container conserv_new;
@@ -35,27 +38,47 @@ class MacCormackSolver : public Solver{
 
 public:
     MacCormackSolver() : Solver(/*order*/1){}
-    void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver*,
-              BC1d* _bc_left, BC1d* _bc_right, Writer* _writer, TimeManager* _tm,
+    void init(const vec x0, const vec rho0, const vec u0, const vec P0,
+              EOS* _EoS, RiemannSolver*,
+              BC1d* _bc_left, BC1d* _bc_right,
+              Writer* _writer, TimeManager* _tm,
               std::unordered_map<std::string, std::string>& options) override {
 
-            mesh = _mesh; w = _state; N = w.N;
+            size_t order = get_order();
+            N = x0.size()-1+2*order;
+
             EoS = _EoS; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
-            const size_t order = get_order();
-            const size_t Np = N - 2*order;
 
-            q_c.alocate(N);
-            q.link(q_c);
-            if (EoS->to_conservative(w.shift(order), q.shift(order)) != 0) {
-                throw std::invalid_argument("Некорректное начальное состояние.");
+            //Задаём сетку с фиктивными ячейками
+            mesh_data.resize(x0.size()+2*order);
+            mesh = {mesh_data.data(), mesh_data.size()};
+            for(size_t i = order; i < N+1-order; i++){
+                mesh.x[i] = x0[i-order];
             }
 
-            time_layer = {
-                {"density", w.rho+order, Np},
-                {"velocity", w.u+order, Np},
-                {"pressure", w.P+order, Np}
+            //Заполняем значения в центрах ячеек
+            w_c.alocate(N); w.link(w_c);
+            q_c.alocate(N); q.link(q_c);
+            init_states(rho0, u0, P0, w.shift(order));
+            EoS->to_conservative(w.shift(order), q.shift(order));
+
+            bc_left->fill_left(mesh, w, order);
+            bc_right->fill_right(mesh, w, order);
+
+            size_t Np = N-2*order;
+            time_layer = std::vector<WriterColumn>{
+                WriterColumn{"density", w.rho+order, Np},
+                WriterColumn{"velocity", w.u+order, Np},
+                WriterColumn{"pressure", w.P+order, Np}
             };
+            vec centers(Np);
+            for(size_t i = 0; i < Np; i++){
+                centers[i] = 0.5*(x0[i+1] + x0[i]);
+            }
+            writer->write_space(Np, {{"x", centers.data(), Np}});
+            write(0.0);
+
 
             backward_first = false;
             alternate = false;
@@ -84,16 +107,12 @@ public:
                 else{
                     use_viscosity = true;
                     k = std::stod(options["viscosity"]);
-                    if (!std::isfinite(k) || k < 0.0) {
-                        throw std::invalid_argument("Коэффициент вязкости должен быть неотрицательным.");
-                    }
                 }
             }
 
             //Выделяем память под вспомогательные массивы
 
-            a.resize(Np);
-            p.resize(N);
+            a = vec(Np);
 
             conserv_predictor.alocate(N);
             q_pred.link(conserv_predictor);
@@ -101,13 +120,14 @@ public:
             flows.alocate(N);
             f.link(flows);
 
+            p = vec(N);
             if(use_viscosity){
-                eps.resize(N);
+                eps = vec(N);
                 conserv_new.alocate(N);
                 q_new.link(conserv_new);
             }
             else{
-                q_new.link(q_c);
+                q_new.link(w_c);
             }
 
 
@@ -115,7 +135,7 @@ public:
 
     void flux(Q state, F fluxes){
         EoS->pressure_by_conservative(state, p.data());
-        for (size_t i = 0; i < state.N; ++i) {
+        for(size_t i = 0; i < state.N; i++){
             const double u = state.rho_u[i] / state.rho[i];
             fluxes.F_m[i] = state.rho_u[i];
             fluxes.F_imp[i] = state.rho_u[i]*u + p[i];
@@ -124,7 +144,7 @@ public:
     }
 
     void viscosity(){
-        if (N < 4) return;
+        if(N < 4) return;
         EoS->pressure_by_conservative(q, p.data());
         double dxr = mesh.x[3] - mesh.x[1];
         double dxl = mesh.x[2] - mesh.x[0];
@@ -160,7 +180,7 @@ public:
         bc_right->fill_right(mesh, q, order);
 
         //Выбираем способ прохода
-        size_t dir;
+        size_t dir; //
         if(alternate){
             backward_first = !backward_first;
         }
@@ -181,7 +201,7 @@ public:
                         dt*2.0/(mesh.x[i+2-dir] - mesh.x[i-dir])*(f[j][i+1-dir] - f[j][i-dir]);
             }
         }
-        // Корректор использует потоки предиктора, включая фиктивные ячейки.
+        //Посчитать потоки по значениям предиктора
         bc_left->fill_left(mesh, q_pred, order);
         bc_right->fill_right(mesh, q_pred, order);
         flux(q_pred, f);
@@ -210,16 +230,26 @@ public:
         if(tm->should_write()){
             write(tm->to_ms(t1-t0));
         }
+
     }
+    //Проверка на разрушение расчёта
     void check(){
-        EoS->pressure_by_conservative(q.shift(get_order()), nullptr);
+        const auto order = get_order();
+        for(size_t i = order; i < N-order; i++){
+            if(!std::isfinite(q.rho[i]) || q.rho[i] <= 0.0){
+                //Выдаём исключения
+                throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
+            }
+        }
+        //С nullptr чисто проверит все значения
+        EoS->pressure_by_conservative(q.shift(order), nullptr);
     }
 
     void write(double step_time){
         size_t order = get_order();
         EoS->to_primitive(q.shift(order), w.shift(order));
         writer->remember(tm->time(),{
-                    {"step_time", step_time}
+                    {"riem_time", step_time}
                 });
         writer->write_layer(w.N-2*get_order(), time_layer);
     }

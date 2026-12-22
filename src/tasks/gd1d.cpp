@@ -4,6 +4,7 @@
 #include <string>
 #include <exception>
 #include <cmath>
+#include <ctime>
 #include <unordered_map>
 
 #include "../lib/nlohmann_json.hpp"
@@ -94,6 +95,9 @@ int main(int argc, const char* argv[]){
 
         t_end = config["time"]["t_end"].get<double>();
         CFL = config["time"]["CFL"].get<double>();
+        if (!std::isfinite(CFL) || CFL <= 0.0) {
+            throw std::invalid_argument("CFL must be positive number");
+        }
         if(config["time"].contains("out_time_interval")){
             out_by_step = false;
             out_by_time = true;
@@ -182,11 +186,9 @@ int main(int argc, const char* argv[]){
             throw std::runtime_error("Invalid write interval");
         }
 
-
-
         //Чтение сетки и начальных условий
         rapidcsv::Document mesh_file(mesh_path);
-        vec mesh_0 = mesh_file.GetColumn<double>("x");
+        vec x_0 = mesh_file.GetColumn<double>("x");
 
         rapidcsv::Document initial_state_file(initial_state_path);
         vec rho_0 = initial_state_file.GetColumn<double>("rho");
@@ -194,16 +196,15 @@ int main(int argc, const char* argv[]){
         vec P_0 = initial_state_file.GetColumn<double>("P");
 
 
-        //Создаём фиктивные ячейки
         size_t n_fic = solver->get_order();
         const bool point_input = initial_state_layout == "points";
         if (!point_input && initial_state_layout != "cells") {
             throw std::invalid_argument("Неизвестный формат начального состояния.");
         }
-        if (mesh_0.size() <= n_fic) {
+        if (x_0.size() <= n_fic) {
             throw std::invalid_argument("Размеры сетки и начальных данных не совпадают.");
         }
-        size_t Np = mesh_0.size() - 1; // Число физических ячеек
+        size_t Np = x_0.size() - 1; // Число физических ячеек
         const size_t initial_size = point_input ? 4*Np+1 : Np;
         if (rho_0.size() != initial_size || u_0.size() != initial_size || P_0.size() != initial_size) {
             throw std::invalid_argument("Размеры сетки и начальных данных не совпадают.");
@@ -212,8 +213,8 @@ int main(int argc, const char* argv[]){
             throw std::invalid_argument("CFL должно быть положительным числом.");
         }
         for (size_t i = 0; i < Np; ++i) {
-            if (!(mesh_0[i + 1] > mesh_0[i]) || !std::isfinite(mesh_0[i + 1]) ||
-                !std::isfinite(mesh_0[i])) {
+            if (!(x_0[i + 1] > x_0[i]) || !std::isfinite(x_0[i + 1]) ||
+                !std::isfinite(x_0[i])) {
                 throw std::invalid_argument("Некорректная сетка.");
             }
         }
@@ -223,58 +224,24 @@ int main(int argc, const char* argv[]){
                 throw std::invalid_argument("Некорректное начальное состояние.");
             }
         }
-        size_t N = Np + 2*n_fic; // Число всех ячеек
-        vec mesh_data(N+1);
 
-        Container states;
-        W w;
-        states.alocate(N);
-        w.link(states);
-        for(size_t i = 0; i < mesh_0.size(); i++){
-            mesh_data[i+n_fic] = mesh_0[i];
-        }
-        Mesh mesh{mesh_data.data(), mesh_data.size()};
-
-        if (point_input && solver_name != "maccormack") {
-            // Усредняем консервативные величины по трём внутренним точкам Гаусса.
-            W points{rho_0.data(), u_0.data(), P_0.data(), initial_size};
-            Container point_data, mean_data;
-            point_data.alocate(initial_size);
-            mean_data.alocate(Np);
-            Q point_q, mean_q;
-            point_q.link(point_data);
-            mean_q.link(mean_data);
-            if (EoS->to_conservative(points, point_q) != 0) {
-                throw std::invalid_argument("Некорректное начальное состояние.");
-            }
-            for (size_t j = 0; j < 3; ++j) {
+        // Прежний формат с одним состоянием в ячейке передаём как постоянное состояние.
+        if (!point_input) {
+            for (vec* values : {&rho_0, &u_0, &P_0}) {
+                vec points(4*Np+1);
                 for (size_t i = 0; i < Np; ++i) {
-                    mean_q[j][i] = (5*point_q[j][4*i+1] + 8*point_q[j][4*i+2] +
-                                    5*point_q[j][4*i+3]) / 18;
+                    for (size_t j = 0; j < 4; ++j) {
+                        points[4*i+j] = (*values)[i];
+                    }
                 }
-            }
-            if (EoS->to_primitive(mean_q, w.shift(n_fic)) != 0) {
-                throw std::invalid_argument("Некорректное среднее начальное состояние.");
-            }
-        } else {
-            for (size_t i = 0; i < Np; ++i) {
-                size_t index = point_input ? 4*i+2 : i;
-                w.rho[i+n_fic] = rho_0[index];
-                w.u[i+n_fic] = u_0[index];
-                w.P[i+n_fic] = P_0[index];
+                points.back() = values->back();
+                values->swap(points);
             }
         }
-        bc_left->fill_left(mesh, w, n_fic);
-        bc_right->fill_right(mesh, w, n_fic);
-        solver->init(mesh, w, EoS.get(), Riem.get(), 
+
+        solver->init(x_0, rho_0, u_0, P_0, EoS.get(), Riem.get(),
                      bc_left.get(), bc_right.get(), writer.get(),
                     &tm, solver_options);
-
-        vec centers(Np);
-        for (size_t i = 0; i < Np; ++i) {
-            centers[i] = 0.5 * (mesh_0[i] + mesh_0[i + 1]);
-        }
-        writer->write_space(Np, {{"x", centers.data(), Np}});
         
         std::size_t steps = 0;
         const auto loop_start = std::clock();

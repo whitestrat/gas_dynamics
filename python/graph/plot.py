@@ -28,5 +28,6 @@ def plot(calc, *names):
         color = LINES[i % len(LINES)]
         ax.plot(coordinates, calc.load(name), color=color, linewidth=2, label=name.replace("_", " "))
 
-    ax.legend(frameon=False, labelcolor=DARK, fontsize=12)
+    ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0,
+              frameon=False, labelcolor=DARK, fontsize=12)
     return fig, ax

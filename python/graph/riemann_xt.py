@@ -46,6 +46,7 @@ def riemann_xt(calc):
     ax.set_xlim(x.min(), x.max())
     ax.set_ylim(t.min(), t.max())
 
-    ax.legend(frameon=False, labelcolor=DARK, fontsize=12)
+    ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0,
+              frameon=False, labelcolor=DARK, fontsize=12)
 
     return fig, ax

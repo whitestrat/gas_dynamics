@@ -1,10 +1,10 @@
 #include "solver_intf.hpp"
+#include "lib/initialization/mean_q.hpp"
 #include <cmath>
 #include <chrono>
 
 class GodunovSolver : public Solver{
     Mesh mesh;
-    W w;
     EOS* EoS;
     RiemannSolver* Riem;
 
@@ -16,8 +16,9 @@ class GodunovSolver : public Solver{
 
     vec delta_x;
 
-    Container conserv;
-    Q q;
+    Container q_c, w_c;
+    Q q; W w;
+    vec mesh_data;
 
     Container flows;
     F f;
@@ -30,36 +31,54 @@ class GodunovSolver : public Solver{
 
 public:
     GodunovSolver() : Solver(/*order*/1){}
-    void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
-              BC1d* _bc_left, BC1d* _bc_right, Writer* _writer,
-              TimeManager* _tm, std::unordered_map<std::string, std::string>&) override {
+    void init(const vec x0, const vec rho0, const vec u0, const vec P0,
+              EOS* _EoS, RiemannSolver* _Riem,
+              BC1d* _bc_left, BC1d* _bc_right,
+              Writer* _writer, TimeManager* _tm,
+              std::unordered_map<std::string, std::string>&) override {
+
+            size_t order = get_order();
+            N = x0.size()-1+2*order;
             
-            mesh = _mesh; w = _state;
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
-            N = w.N;
-            const auto order = get_order();
-            const auto rows = N-2*order;
 
+            //Задаём сетку с фиктивными ячейками
+            mesh_data.resize(x0.size()+2*order);
+            mesh = {mesh_data.data(), mesh_data.size()};
+            for(size_t i = order; i < N+1-order; i++){
+                mesh.x[i] = x0[i-order];
+            }
+
+            //Заполняем средние значения в консервативных переменных
+            q_c.alocate(N); q.link(q_c);
+            init_states(rho0, u0, P0, q.shift(order), EoS);
+            w_c.alocate(N); w.link(w_c);
+            EoS->to_primitive(q.shift(order), w.shift(order));
+
+            bc_left->fill_left(mesh, w, order);
+            bc_right->fill_right(mesh, w, order);
+
+            size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, rows}, 
-                WriterColumn{"velocity", w.u+order, rows},
-                WriterColumn{"pressure", w.P+order, rows}
+                WriterColumn{"density", w.rho+order, Np},
+                WriterColumn{"velocity", w.u+order, Np},
+                WriterColumn{"pressure", w.P+order, Np}
             };
+            vec centers(Np);
+            for(size_t i = 0; i < Np; i++){
+                centers[i] = 0.5*(x0[i+1] + x0[i]);
+            }
+            writer->write_space(Np, {{"x", centers.data(), Np}});
+            write(0.0, 0.0);
 
             //Выделяем память под вспомогательные массивы
-            a = vec(rows);
-
-            conserv.alocate(N);
-            q.link(conserv);
+            a = vec(Np);
 
             flows.alocate(N+1);
             f.link(flows);
 
             //Вычисляем то, что можно посчитать один раз
-            if(mesh.N != w.N + 1){
-                throw std::runtime_error("Mesh and states data size mismatch");
-            }
             delta_x = vec(N);
             for(size_t i = 0; i < N; i++){
                 delta_x[i]  = mesh.x[i+1] - mesh.x[i];
@@ -71,11 +90,11 @@ public:
         EoS->sound_speed(w.shift(order), a.data());
         double dt = tm->dt(w.shift(order), a, mesh.shift(order), CFL);
        
-        auto t_0 = tm->now();
+
         //Применяем граничные условия
         bc_left->fill_left(mesh, w, order);
         bc_right->fill_right(mesh, w, order);
-
+        auto t_0 = tm->now();
         //Без реконструкции сразу в Римана и получаем потоки
         Riem->flux_S0(w-1, w+1, f.shift(order));
 
@@ -96,21 +115,21 @@ public:
         const double riem_time = tm->to_ms(t_riem - t_0);
         const double update_time = tm->to_ms(t_end - t_riem);
 
-        //Проверка
-        check(riem_time, update_time);
+
 
         if(tm->should_write()){
             write(riem_time, update_time);
         }
+
+        //Проверка
+        check();
     }
     //Проверка на разрушение расчёта
-    void check(double riem_time, double update_time){
+    void check(){
         const auto order = get_order();
         for(size_t i = order; i < N-order; i++){
             if(!std::isfinite(w.rho[i]) || w.rho[i] <= 0.0 || 
                 !std::isfinite(w.P[i]) || w.P[i] <= 0.0){ 
-                //Записываем то, что есть
-                write(riem_time, update_time);
                 //Выдаём исключения
                 throw std::runtime_error("invalid value in cell: "+ std::to_string(i));
             }

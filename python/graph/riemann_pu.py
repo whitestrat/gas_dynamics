@@ -34,5 +34,6 @@ def riemann_pu(calc):
     if positive.size and positive.max() / positive.min() > 100:
         ax.set_yscale("log")
 
-    ax.legend(frameon=False, labelcolor=DARK, fontsize=12)
+    ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0,
+              frameon=False, labelcolor=DARK, fontsize=12)
     return fig, ax

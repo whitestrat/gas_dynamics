@@ -97,9 +97,9 @@ public:
         Rou(q, u, H, c);
 
         Container haract_container; haract_container.alocate(5);
-        Q h{}; h.link(haract_container);
+        Q h; h.link(haract_container);
         Container tmp_container; tmp_container.alocate(5);
-        Q tmp{}; tmp.link(tmp_container);
+        Q tmp; tmp.link(tmp_container);
 
         //Заполняем left - правые значения на предыдущей грани
         for(size_t i = 2; i < n-3; i++){

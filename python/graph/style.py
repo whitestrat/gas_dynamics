@@ -19,7 +19,7 @@ def make_axes(title, xlabel, ylabel, figsize=(8.5, 4.5)):
         "axes.formatter.use_mathtext": True,
     })
 
-    fig, ax = plt.subplots(figsize=figsize, dpi=120, facecolor=LIGHT)
+    fig, ax = plt.subplots(figsize=figsize, dpi=120, facecolor=LIGHT, constrained_layout=True)
     ax.set_facecolor(LIGHT)
     ax.set_title(title, fontsize=16, color=DARK)
     ax.set_xlabel(xlabel, fontsize=14, color=DARK)

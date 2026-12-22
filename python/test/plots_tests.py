@@ -54,6 +54,9 @@ def profiles(root, rows, compare_flux=False):
 
 def save_figure(fig, path):
     path.parent.mkdir(parents=True, exist_ok=True)
+    for ax in fig.axes:
+        ax.grid(True, color="0.85", linewidth=0.6)
+
     fig.savefig(path, dpi=160, bbox_inches="tight")
     plt.close(fig)
 
@@ -75,7 +78,7 @@ def plot_profile(data, field, path, title, error=False):
             y = np.abs(y - exact[key])
         ax.plot(values[:, 0], y, label=name)
 
-    ax.legend()
+    ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0)
     save_figure(fig, path)
 
 
@@ -198,7 +201,7 @@ def plot_error(rows, x_key, error_key, path, xlabel, ylabel=None):
             ax.loglog(n, first_error * (n / first_n)**(-order), "--", label=f"Наклон −{order}")
 
     ax.set(xlabel=xlabel, ylabel=ylabel or ("Ошибка по плотности" if x_key == "N" else "Ошибка по плотности L1"))
-    ax.legend()
+    ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0)
     save_figure(fig, path)
 
 
@@ -232,7 +235,7 @@ def plot_transport(root, output, rows):
         exact = Calculation.read_csv(root / group[0]["reference"])
         ax.plot(x, exact["u"], color="black", label="Точное решение")
         ax.set(xlabel="x", ylabel="u", title=f"t=5, N={n}")
-        ax.legend()
+        ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0)
         save_figure(fig, output / f"profile_n{n}.png")
 
 
