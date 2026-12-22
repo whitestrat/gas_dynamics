@@ -3,7 +3,9 @@
 #include <cstddef>
 
 class Periodic : public BC1d{
-public:    
+public:
+    bool is_periodic() const override { return true; }
+    
     void init(const vec& params) override{}
     void fill_left(Mesh mesh, W w, size_t order) const override {
         for(size_t i = 0; i < order; i++){
@@ -32,7 +34,7 @@ public:
             size_t phys = q.N - 1 - order - i;
             mesh.x[fic] = mesh.x[fic + 1] - (mesh.x[phys + 1] - mesh.x[phys]);
             for(size_t j = 0; j < 3; j++){
-                q[j][fic] = Q[j][phys];
+                q[j][fic] = q[j][phys];
             }
         }
     }
@@ -48,7 +50,7 @@ public:
     }
 
 
-    void fill_left(vec x, vec u, size_t order) const override {
+    void fill_left(vec& x, vec& u, size_t order) const override {
         size_t N = u.size();
         for(size_t i = 0; i < order; i++){
             size_t fic = order - 1 - i;
@@ -57,12 +59,12 @@ public:
             u[fic] = u[phys];
         }
     }
-    void fill_right(vec x, vec u, size_t order) const override {
+    void fill_right(vec& x, vec& u, size_t order) const override {
         size_t N = u.size();
         for(size_t i = 0; i < order; i++){
             size_t fic = N - order + i;
             size_t phys = order + i;
-            x[fic] = x[fic + 1] - (x[phys + 1] - x[phys]);
+            x[fic+1] = x[fic] + (x[phys + 1] - x[phys]);
             u[fic] = u[phys];
         }
     }

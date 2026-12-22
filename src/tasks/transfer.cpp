@@ -25,151 +25,205 @@ int main(int argc, const char* argv[]){
         std::cerr << "wrong input" << std::endl;
         return 1;
     }
+
     const std::string config_path = argv[1];
 
     std::fstream config_file(config_path);
-    if(!config_file.is_open()) {
-        std::cerr << "Cannot open config.json: " +  config_path  << std::endl;
+
+    if(!config_file.is_open()){
+        std::cerr << "Cannot open config.json: "
+                  + config_path << std::endl;
         return 1;
     }
 
     json config;
+
     try{
         config_file >> config;
-    }catch(const json::parse_error& e){
+    }
+    catch(const json::parse_error& e){
         std::cerr << e.what() << std::endl;
         return 1;
-    }catch(const std::exception& e){
+    }
+    catch(const std::exception& e){
         std::cerr << e.what() << std::endl;
         return 1;
     }
 
-    //Что хотим достать из конфига:
+    //Что хотим достать из конфига
     std::string out_path;
     std::string mesh_path;
     std::string initial_state_path;
+
     std::string left_boundary_type;
     vec lb_params;
+
     std::string right_boundary_type;
     vec rb_params;
 
     //Скорость переноса
-    double a; 
+    double a;
 
     double t_end;
     double CFL;
+
     bool out_by_time = false;
     bool out_by_step = true;
+
     double out_time_interval = 0.0;
     size_t out_step_interval = 1;
 
     std::string solver_name;
+
     std::unordered_map<std::string, std::string> solver_options;
+
     try{
         if(TASK_TYPE != config["type"]){
             std::cerr << "wrong task type" << std::endl;
             return 1;
         }
+
         out_path = config["path"];
         mesh_path = config["mesh"];
 
         initial_state_path = config["initial_state"];
 
-        left_boundary_type = config["boundary"]["left"]["type"];
-        right_boundary_type = config["boundary"]["right"]["type"];
+        left_boundary_type =
+            config["boundary"]["left"]["type"];
+
+        right_boundary_type =
+            config["boundary"]["right"]["type"];
 
         a = config["transfer_velocity"].get<double>();
 
         //Ключи хранятся отсортированными по алфавиту
-        for (const auto& x : config["boundary"]["left"]["params"]){
+        for(const auto& x : config["boundary"]["left"]["params"]){
             lb_params.push_back(x.get<double>());
         }
-        for (const auto& x : config["boundary"]["right"]["params"]){
+
+        for(const auto& x : config["boundary"]["right"]["params"]){
             rb_params.push_back(x.get<double>());
         }
 
         t_end = config["time"]["t_end"].get<double>();
         CFL = config["time"]["CFL"].get<double>();
 
-
         if(config["time"].contains("out_time_interval")){
             out_by_step = false;
             out_by_time = true;
-            out_time_interval = config["time"]["out_time_interval"].get<double>();
+
+            out_time_interval =
+                config["time"]["out_time_interval"].get<double>();
         }
+
         if(config["time"].contains("out_step_interval")){
             out_by_step = true;
             out_by_time = false;
-            out_step_interval = config["time"]["out_step_interval"].get<size_t>();
-        } 
 
-        if(config["time"].contains("latest_step_only")){
+            out_step_interval =
+                config["time"]["out_step_interval"].get<size_t>();
+        }
+
+        if(config["time"].value("latest_step_only", false)){
             out_time_interval = t_end;
             out_by_step = false;
             out_by_time = true;
         }
 
         solver_name = config["modules"]["solver"]["name"];
+
         if(config["modules"]["solver"].contains("options")){
-            for (const auto& [key, value] : config["modules"]["solver"]["options"].items()){
+
+            for(const auto& [key, value] :
+                config["modules"]["solver"]["options"].items()){
+
                 solver_options[key] = value.get<std::string>();
             }
         }
-    }catch(const json::exception& e){
+    }
+    catch(const json::exception& e){
         std::cerr << e.what() << std::endl;
         return 1;
-    }catch(const std::exception& e){
+    }
+    catch(const std::exception& e){
         std::cerr << e.what() << std::endl;
         return 1;
     }
 
     try {
         //Импорт модулей
+
         //Граничные условия
         auto bc_left = ModuleLoader::import_class<bc1d_intf::Class>(
-            left_boundary_type+".so", bc1d_intf::create_f_name, bc1d_intf::delete_f_name
+            left_boundary_type+".so",
+            bc1d_intf::create_f_name,
+            bc1d_intf::delete_f_name
         );
+
         auto bc_right = ModuleLoader::import_class<bc1d_intf::Class>(
-            right_boundary_type+".so", bc1d_intf::create_f_name, bc1d_intf::delete_f_name
+            right_boundary_type+".so",
+            bc1d_intf::create_f_name,
+            bc1d_intf::delete_f_name
         );
-        bc_left -> init(lb_params);
-        bc_right -> init(rb_params);
+
+        bc_left->init(lb_params);
+        bc_right->init(rb_params);
+
         //Схема
         auto solver = ModuleLoader::import_class<solver_intf::Class>(
-            solver_name+".so", solver_intf::create_f_name, solver_intf::delete_f_name);
+            solver_name+".so",
+            solver_intf::create_f_name,
+            solver_intf::delete_f_name
+        );
+
         //Запись данных
         auto writer = ModuleLoader::import_class<writer_intf::Class>(
-            "write_csv.so", writer_intf::create_f_name,
-             writer_intf::delete_f_name);
+            "write_csv.so",
+            writer_intf::create_f_name,
+            writer_intf::delete_f_name
+        );
+
         writer->open(out_path);
 
         TimeManager tm;
+
         if(out_by_time){
             tm.init(t_end, out_time_interval);
         }
+
         if(out_by_step){
             tm.init(t_end, out_step_interval);
         }
+
         if(!(out_by_step || out_by_time)){
             throw std::runtime_error("Invalid write interval");
         }
+
         //Чтение сетки и начальных условий
         rapidcsv::Document mesh_file(mesh_path);
+
         vec x_0 = mesh_file.GetColumn<double>("x");
 
         rapidcsv::Document initial_state_file(initial_state_path);
+
         vec u_0 = initial_state_file.GetColumn<double>("u");
 
-        solver->init(x_0, u_0, a, CFL, 
-                     bc_left.get(), bc_right.get(), writer.get(),
-                    &tm, solver_options);
-        
-        while (tm.continue_calc()) {
+        solver->init(
+            x_0, u_0, a, CFL,
+            bc_left.get(), bc_right.get(),
+            writer.get(), &tm, solver_options
+        );
+
+        while(tm.continue_calc()){
             solver->advance();
         }
+
+        solver->write_statistics(writer.get());
+
         writer->write();
 
-    } catch (const std::exception& error) {
+    }
+    catch(const std::exception& error){
         std::cerr << error.what() << '\n';
         return 1;
     }

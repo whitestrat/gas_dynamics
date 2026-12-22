@@ -3,6 +3,7 @@
 #include <fstream>
 #include <string>
 #include <exception>
+#include <cmath>
 #include <unordered_map>
 
 #include "../lib/nlohmann_json.hpp"
@@ -52,6 +53,7 @@ int main(int argc, const char* argv[]){
     left.link(left_c); right.link(right_c);
 
     double t_end;
+    double x0;
 
     std::string riemann_solver_name = "exact";
     vec riemann_params;
@@ -66,6 +68,10 @@ int main(int argc, const char* argv[]){
         mesh_path = config["mesh"];
 
         t_end = config["time"]["t_end"].get<double>();
+        x0 = config.value("discontinuity", 0.0);
+        if (!std::isfinite(t_end) || t_end <= 0.0) {
+            throw std::invalid_argument("t_end must be positive");
+        }
 
         if(config.contains("left")){
             left.rho[0] = config["left"]["density"].get<double>();;
@@ -76,13 +82,13 @@ int main(int argc, const char* argv[]){
             throw std::runtime_error("set left values");
         }
 
-        if(config.contains("left")){
+        if(config.contains("right")){
             right.rho[0] = config["right"]["density"].get<double>();;
             right.u[0] = config["right"]["velocity"].get<double>();;
             right.P[0] = config["right"]["pressure"].get<double>();;
         }
         else{
-            throw std::runtime_error("set left values");
+            throw std::runtime_error("set right values");
         }
 
 
@@ -109,9 +115,9 @@ int main(int argc, const char* argv[]){
         //Импорт модулей
         //Уравнение состояния
         auto EoS = ModuleLoader::import_class<eos_intf::Class>(
-            eos_name+".so", eos_intf::create_f_name, eos_intf::delete_f_name
+            eos_name+".so", eos_intf::create_f_name, eos_intf::delete_f_name,
+            eos_params.data(), eos_params.size()
         );
-        EoS -> init(eos_params.data(), eos_params.size());
         //Решатель Римана
         auto Riem = ModuleLoader::import_class<riemann_interface::Class>(
             riemann_solver_name + ".so", riemann_interface::create_f_name, riemann_interface::delete_f_name
@@ -126,6 +132,9 @@ int main(int argc, const char* argv[]){
         //Чтение сетки
         rapidcsv::Document mesh_file(mesh_path);
         vec mesh = mesh_file.GetColumn<double>("x");
+        if (mesh.size() < 2) {
+            throw std::invalid_argument("Mesh must have at least two nodes");
+        }
         size_t N = mesh.size() - 1;
 
         Container w_c; w_c.alocate(N);
@@ -141,15 +150,30 @@ int main(int argc, const char* argv[]){
         for (size_t i = 0; i < N; ++i) {
             centers[i] = 0.5 * (mesh[i] + mesh[i + 1]);
         }
-        writer->write_space(N, {{"x", centers.data()}});
+        writer->write_space(N, {{"x", centers.data(), N}});
 
         for(size_t i = 0; i < N; i++){
-            S[i] = centers[i]/t_end;
+            S[i] = (centers[i] - x0)/t_end;
+        }
+
+        // Начальные состояния слева и справа одинаковы для всех точек.
+        Container left_data, right_data;
+        left_data.alocate(N);
+        right_data.alocate(N);
+        W left_states, right_states;
+        left_states.link(left_data);
+        right_states.link(right_data);
+        for (size_t j = 0; j < 3; ++j) {
+            for (size_t i = 0; i < N; ++i) {
+                left_states[j][i] = left[j][0];
+                right_states[j][i] = right[j][0];
+            }
         }
 
         //Получаем значения через W(S)
-        Riem -> primitive_S(left, right, S.data(), w);
+        Riem -> primitive_S(left_states, right_states, S.data(), w);
         
+        writer->remember(t_end);
         writer->write_layer(N, layer);
         writer->write();
 

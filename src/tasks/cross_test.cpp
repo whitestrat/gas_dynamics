@@ -1,4 +1,5 @@
 #include <cmath>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -104,6 +105,10 @@ int main(int argc, const char* argv[]) {
         const auto& time = config.at("time");
         const double t_end = time.at("t_end").get<double>();
         const double CFL = time.at("CFL").get<double>();
+        if (!std::isfinite(t_end) || t_end <= 0.0 ||
+            (time.contains("out_time_interval") && !std::isfinite(time.at("out_time_interval").get<double>()))) {
+            throw std::invalid_argument("Invalid time.t_end/out_time_interval");
+        }
         TimeManager tm;
         if (time.value("latest_step_only", false)) {
             tm.init(t_end, t_end);
@@ -131,7 +136,7 @@ int main(int argc, const char* argv[]) {
 
         // Загружаем УрС, модуль схемы и запись CSV
         auto eos = ModuleLoader::import_class<eos_intf::Class>(
-            eos_name + ".so", eos_intf::create_f_name, eos_intf::delete_f_name);
+            eos_name + ".so", eos_intf::create_f_name, eos_intf::delete_f_name, &gamma, std::size_t{1});
         auto writer = ModuleLoader::import_class<writer_intf::Class>(
             "write_csv.so", writer_intf::create_f_name, writer_intf::delete_f_name);
         auto solver = ModuleLoader::import_class<lagrange_schemes_intf::Class>(
@@ -140,20 +145,35 @@ int main(int argc, const char* argv[]) {
         if (!eos || !solver || !writer) {
             throw std::invalid_argument("Empty eos/solver/writer module");
         }
-        eos->init(&gamma, 1);
         writer->open(directory / config.value("path", std::string(".")));
 
         solver->init(std::move(x_0), std::move(rho_0), std::move(u_0), std::move(P_0),
                      CFL, eos.get(), bc_left, bc_right, writer.get(), &tm, options);
+        std::size_t steps = 0;
+        const auto start = std::clock();
+        const auto output_before = writer->layer_output_ticks;
+        std::string failure;
         try {
             while (tm.continue_calc()) {
                 solver->advance();
+                ++steps;
             }
         } catch (const std::runtime_error& error) {
-            std::cerr << error.what() << '\n';
+            failure = error.what();
+            if (!failure.starts_with("CrossSolver:: destruction") &&
+                !failure.starts_with("CrossSolver:: no valid layer") &&
+                !failure.starts_with("invalid value in cell:")) {
+                throw;
+            }
+        }
+        const auto ticks = std::clock() - start - (writer->layer_output_ticks - output_before);
+        writer->write_constants({{"cpu_s", static_cast<double>(ticks) / CLOCKS_PER_SEC},
+                                 {"steps", static_cast<double>(steps)}});
+        if (!failure.empty()) {
+            std::cerr << failure << '\n';
             solver->write_last();
             writer->write();
-            return 1;
+            return 2;
         }
         writer->write();
     } catch (const std::exception& error) {

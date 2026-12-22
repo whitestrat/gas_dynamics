@@ -1,0 +1,6 @@
+cpu = 11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz
+os = Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.35
+threads = 1
+CMAKE_BUILD_TYPE = Release
+CMAKE_CXX_COMPILER = /usr/bin/c++
+CMAKE_CXX_FLAGS_RELEASE = -O3 -DNDEBUG

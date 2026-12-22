@@ -22,7 +22,7 @@ void init_states(const vec& rho, const vec& u, const vec& P, Q q, EOS* EoS){
     //Усредняем
     for(size_t j = 0; j < 3; j++){
         for (size_t i = 0; i < N; i++) {
-            q[j][i] = k[0]*q_point[j][3*i+1] + k[1]*q_point[j][3*i+1] + k[2]*q_point[j][3*i+2];
+            q[j][i] = k[0]*q_point[j][3*i] + k[1]*q_point[j][3*i+1] + k[2]*q_point[j][3*i+2];
         }
     }
 }

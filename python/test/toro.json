@@ -1,0 +1,93 @@
+{
+  "gamma": 1.4,
+  "cases": [
+    {
+      "test": 1,
+      "states": {
+        "left": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 1.0
+        },
+        "right": {
+          "density": 0.125,
+          "velocity": 0.0,
+          "pressure": 0.1
+        }
+      },
+      "t_end": 0.25
+    },
+    {
+      "test": 2,
+      "states": {
+        "left": {
+          "density": 1.0,
+          "velocity": -2.0,
+          "pressure": 0.4
+        },
+        "right": {
+          "density": 1.0,
+          "velocity": 2.0,
+          "pressure": 0.4
+        }
+      },
+      "t_end": 0.15
+    },
+    {
+      "test": 3,
+      "states": {
+        "left": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 1000.0
+        },
+        "right": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 0.01
+        }
+      },
+      "t_end": 0.012
+    },
+    {
+      "test": 4,
+      "states": {
+        "left": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 0.01
+        },
+        "right": {
+          "density": 1.0,
+          "velocity": 0.0,
+          "pressure": 100.0
+        }
+      },
+      "t_end": 0.035
+    },
+    {
+      "test": 5,
+      "states": {
+        "left": {
+          "density": 5.99924,
+          "velocity": 19.5975,
+          "pressure": 460.894
+        },
+        "right": {
+          "density": 5.99242,
+          "velocity": -6.19633,
+          "pressure": 46.095
+        }
+      },
+      "t_end": 0.035
+    }
+  ],
+  "riemann_comparison": [
+    {"name": "sod", "left": [1, 0, 1], "right": [0.125, 0, 0.1], "x0": 0.5, "t_end": 0.2},
+    {"name": "toro1", "left": [1, 0.75, 1], "right": [0.125, 0, 0.1], "x0": 0.3, "t_end": 0.2},
+    {"name": "toro2", "left": [1, -2, 0.4], "right": [1, 2, 0.4], "x0": 0.5, "t_end": 0.15},
+    {"name": "toro3", "left": [1, 0, 1000], "right": [1, 0, 0.01], "x0": 0.5, "t_end": 0.012},
+    {"name": "toro4", "left": [5.99924, 19.5975, 460.894], "right": [5.99242, -6.19633, 46.095], "x0": 0.4, "t_end": 0.035},
+    {"name": "toro5", "left": [1, -19.59745, 1000], "right": [1, -19.59745, 0.01], "x0": 0.8, "t_end": 0.012}
+  ]
+}

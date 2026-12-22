@@ -4,9 +4,9 @@
 
 #include "lib/initialization/point_w.hpp"
 
+// CHECK: MACCORMACK_STEP
 class MacCormackSolver : public Solver{
     Mesh mesh;
-    W w;
     EOS* EoS;
 
     Writer* writer;
@@ -54,20 +54,20 @@ public:
             mesh_data.resize(x0.size()+2*order);
             mesh = {mesh_data.data(), mesh_data.size()};
             for(size_t i = order; i < N+1-order; i++){
-                mesh.x[i] = x0[order];
+                mesh.x[i] = x0[i-order];
             }
 
             //Заполняем значения в центрах ячеек
-            w_c.alocate(N); w.link(q_c);
+            w_c.alocate(N); w.link(w_c);
             q_c.alocate(N); q.link(q_c);
             init_states(rho0, u0, P0, w.shift(order));
             EoS->to_conservative(w.shift(order), q.shift(order));
 
             size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np}, 
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
+                WriterColumn{"density", w.rho+order}, 
+                WriterColumn{"velocity", w.u+order},
+                WriterColumn{"pressure", w.P+order}
             };
             vec centers(Np);
             for(size_t i = 0; i < Np; i++){
@@ -123,13 +123,15 @@ public:
                 q_new.link(conserv_new);
             }
             else{
-                q_new.link(conserv);
+                q_new.link(q_c);
             }
 
             
         }
     
+    // CHECK: MACCORMACK_VISC
     void viscosity(){
+        if(N < 4) return;
         EoS -> pressure(q, p.data());
         double dxr = mesh.x[3] - mesh.x[1];
         double dxl = mesh.x[2] - mesh.x[0];
@@ -137,6 +139,7 @@ public:
 
         double s_prev = dx*std::abs((p[2] - p[1])/dxr - (p[1] - p[0])/dxl)
                                 /(p[2]+2.0*p[1]+p[0]);
+        dxl = dxr;
         double s_next;
         for(size_t i = 2; i < N-1; i++){
 
@@ -181,18 +184,15 @@ public:
         EoS -> flows_by_conservative(q, f);
         //Получить значение предиктора
         for(size_t j = 0; j < 3; j++){ 
-            for(size_t i = dir; i < N-1+dir; i++){
+            for(size_t i = 1; i < N-1; i++){
                 q_pred[j][i] = q[j][i] - 
                         dt*2.0/(mesh.x[i+2-dir] - mesh.x[i-dir])*(f[j][i+1-dir] - f[j][i-dir]);
             }
         }
         //Посчитать потоки по значениям предиктора
-        if(backward_first){
-            EoS -> flows_by_conservative(q_pred+1, f+1);
-        }
-        else{
-            EoS -> flows_by_conservative(q_pred-1, f-1);
-        }
+        bc_left->fill_left(mesh, q_pred, order);
+        bc_right->fill_right(mesh, q_pred, order);
+        EoS -> flows_by_conservative(q_pred, f);
         //Корректор
         for(size_t j = 0; j < 3; j++){ 
             for(size_t i = 1; i < N-1; i++){
@@ -213,13 +213,13 @@ public:
                 }
             }
         }
+        //Проверка
+        check();
         auto t1 = tm->now();
         if(tm->should_write()){
             write(tm->to_ms(t1-t0));
         }
 
-        //Проверка
-        check();
     }
     //Проверка на разрушение расчёта
     void check(){
@@ -231,7 +231,7 @@ public:
             }
         }
         //С nullptr чисто проверит все значения
-        EoS -> pressure(q, nullptr);
+        EoS->pressure_by_conservative(q.shift(order), nullptr);
     }
 
     void write(double step_time){

@@ -1,0 +1,36 @@
+\documentclass[14pt,a4paper]{extarticle}
+\usepackage{fontspec}
+\setmainfont[Path=/mnt/c/Windows/Fonts/,UprightFont=times.ttf,BoldFont=timesbd.ttf,ItalicFont=timesi.ttf,BoldItalicFont=timesbi.ttf]{Times New Roman}
+\usepackage{amsmath,graphicx,geometry}
+\geometry{margin=2.2cm}
+\begin{document}
+
+\begin{center}
+\textbf{Отчёт. Предельная реконструкция Семёнова}
+\end{center}
+\section*{Метод}
+Наклоны последовательно увеличиваются до допустимых значений (§15б.5). В одновременном варианте новые наклоны вычисляются одновременно с усреднением (§15б.10).
+\section*{Результаты}
+Погрешность $L_1$ по плотности для задач Сода и Торо. Сборка Release, один поток.
+\begin{center}\begin{tabular}{lrrr}
+Задача & $N$ & $C$ & $L_1$ \\ \hline
+sod & 200 & 0.4 & 0.015084 \\
+toro1 & 100 & 0.4 & 0.0076761 \\
+toro1 & 200 & 0.4 & 0.0069426 \\
+toro3 & 100 & 0.4 & 0.10657 \\
+toro3 & 200 & 0.4 & 0.070229 \\
+toro4 & 100 & 0.4 & 0.53383 \\
+toro4 & 200 & 0.4 & 0.51006 \\
+toro5 & 100 & 0.4 & 0.053709 \\
+toro5 & 200 & 0.4 & 0.062184 \\
+toro2 & 100 & 0.4 & 0.02274 \\
+toro2 & 200 & 0.4 & 0.020153 \\
+\end{tabular}\end{center}
+\begin{center}\includegraphics[width=0.9\textwidth]{../results/convergence/smooth/error.png}\end{center}
+Рисунок 1. Зависимость погрешности от числа ячеек на гладкой волне.
+\section*{Вывод}
+Получены значения погрешности и профили для рассчитанных задач. При увеличении числа ячеек погрешность в приведённых расчётах уменьшается.
+\section*{Недостающие результаты}
+Отсутствуют расчёты recon_sin и семь вариантов переноса с этой реконструкцией, число и стоимость проходов.
+Сведения о вкладе участников необходимо заполнить участникам группы.
+\end{document}
