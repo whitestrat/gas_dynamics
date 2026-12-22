@@ -77,9 +77,9 @@ public:
 
             size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np}, 
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
+                WriterColumn{"density", w.rho+order}, 
+                WriterColumn{"velocity", w.u+order},
+                WriterColumn{"pressure", w.P+order}
             };
             vec centers(Np);
             for(size_t i = 0; i < Np; i++){
@@ -90,12 +90,6 @@ public:
 
             choose_slopes_f(options, slopes);
             use_max_recon = choose_max_recon_f(options, max_recon);
-
-            time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np}, 
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
-            };
 
             //Выделяем память под вспомогательные массивы
             a = vec(Np);
@@ -178,9 +172,9 @@ public:
         }
     }
 
-    void write(double reconstruct_time, double riem_time, double update_time, size_t recon_iter){
-        writer->remember(tm->time(), {
-                {"reconstruct_time", reconstruct_time},
+    void write(double reconstruct_time, double riem_time, double update_time, double recon_iter){
+        writer->remember(tm->time(),
+                {{"reconstruct_time", reconstruct_time},
                 {"riem_time", riem_time},
                 {"update_time", update_time},
                 {"recon_iter", recon_iter}

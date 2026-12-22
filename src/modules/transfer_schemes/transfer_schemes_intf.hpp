@@ -1,6 +1,8 @@
 #include <string>
 #include <unordered_map>
 
+#pragma once
+
 #include "../../lib/time_manager.hpp"
 #include "../bc1d/bc1d_intf.hpp"
 #include "../writers/writer_intf.hpp"

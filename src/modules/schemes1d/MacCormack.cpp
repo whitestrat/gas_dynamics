@@ -65,9 +65,9 @@ public:
 
             size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np}, 
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
+                WriterColumn{"density", w.rho+order}, 
+                WriterColumn{"velocity", w.u+order},
+                WriterColumn{"pressure", w.P+order}
             };
             vec centers(Np);
             for(size_t i = 0; i < Np; i++){
@@ -123,7 +123,7 @@ public:
                 q_new.link(conserv_new);
             }
             else{
-                q_new.link(conserv);
+                q_new.link(q_c);
             }
 
             

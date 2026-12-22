@@ -11,11 +11,11 @@ class UgolockSolver : public Solver{
     BC1d* bc_left;
     BC1d* bc_right;
 
-    vec u, x, u_new, delta_x;
+    vec u, x, u_new;
     double a;
     double dt0;
 
-    size_t N;
+    size_t N; double h;
 
     std::vector<WriterColumn> time_layer;
 
@@ -28,38 +28,35 @@ public:
             tm = _tm;
             auto t_start = tm->now();
             size_t order = get_order();
-            init_mesh(x_0, x, order);
+            h = init_mesh(x_0, x, order);
             init_state(x_0, u_0, u, order);
             
             a = _a;
-            dt0 = CFL*(x_0[1] - x_0[0])/a;
-            
-            for(size_t i = 1; i < u_0.size(); i++){
-                double tmp = CFL*(x_0[i+1] - x_0[i])/a;
-                if(tmp < dt0){
-                    dt0 = tmp;
-                }
-            }
+            dt0 = CFL*h/std::abs(a);
+
 
             writer = _writer; 
             bc_left = _bc_left; bc_right = _bc_right;
-
+            bc_left->fill_left(x, u, order);
+            bc_right->fill_right(x, u, order);
             N = u.size();
 
             size_t Np = N-2*order;
             u_new.resize(N-2*order);
 
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"u", u.data()+order, Np}
+                WriterColumn{"u", u.data()+order}
             };
 
-            delta_x.resize(Np);
+            vec centers(Np);
             for(size_t i = 0; i < Np; i++){
-                delta_x[i] = 0.5*(x[i+2] - x[i]);
+                centers[i] = 0.5*(x_0[i+1] + x_0[i]);
             }
 
+            writer->write_space(Np, {{"x", centers.data()}});
+
             auto t_end = tm->now();
-            write(tm->to_ms(t_start - t_end));
+            write(tm->to_ms(t_end - t_start));
         }
 
     void advance() override {
@@ -69,10 +66,11 @@ public:
         auto t_start = tm->now();
         //Применяем граничные условия
         bc_left->fill_left(x, u, order);
-        //bc_right->fill_right(x, u, order);
+        bc_right->fill_right(x, u, order);
 
+        double C = dt*a/h;
         for(size_t i = order; i < N-order; i++){
-            u_new[i] = u[i] - dt*a/delta_x[i]*(u[i] - u[i-1]);
+            u_new[i-order] = u[i] - C*(u[i] - u[i-1]);
         }
         for(size_t i = 0; i < N-2*order; i++){
             u[i+order] = u_new[i];

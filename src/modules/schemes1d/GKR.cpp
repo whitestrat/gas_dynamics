@@ -77,16 +77,16 @@ public:
 
             size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np}, 
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
+                WriterColumn{"density", w.rho+order}, 
+                WriterColumn{"velocity", w.u+order},
+                WriterColumn{"pressure", w.P+order}
             };
             vec centers(Np);
             for(size_t i = 0; i < Np; i++){
                 centers[i] = 0.5*(x0[i+1] + x0[i]);
             }
             writer->write_space(Np, {{"x", centers.data()}});
-            write(0.0, 0.0, 0.0, 0);
+            write(0.0, 0.0, 0.0, 0.0, 0.0);
             
             choose_slopes_f(options, slopes);
             use_max_recon = choose_max_recon_f(options, max_recon);
@@ -204,7 +204,7 @@ public:
     }
 
     void write(double reconstruct_time, double predictor_time, double riem_time, double update_time,
-                size_t recon_iter){
+                double recon_iter){
         writer->remember(tm->time(),
             {{"reconstruct_time", reconstruct_time},
                 {"predictor_time", predictor_time},
