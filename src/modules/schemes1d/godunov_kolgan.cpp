@@ -3,7 +3,7 @@
 #include "lib/initialization/mean_q.hpp"
 #include "lib/reconstruction/linear_reconstruction.hpp"
 
-
+// CHECK: KOLGAN_RECON
 class GodunovKolganSolver : public Solver{
     
     Mesh mesh;
@@ -66,20 +66,20 @@ public:
             mesh_data.resize(x0.size()+2*order);
             mesh = {mesh_data.data(), mesh_data.size()};
             for(size_t i = order; i < N+1-order; i++){
-                mesh.x[i] = x0[order];
+                mesh.x[i] = x0[i-order];
             }
 
             //Заполняем средние значения в консервативных переменных
             q_c.alocate(N); q.link(q_c);
             init_states(rho0, u0, P0, q.shift(order), EoS);
-            w_c.alocate(N); w.link(q_c);
+            w_c.alocate(N); w.link(w_c);
             EoS->to_primitive(q.shift(order), w.shift(order));
 
             size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np}, 
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
+                WriterColumn{"density", w.rho+order}, 
+                WriterColumn{"velocity", w.u+order},
+                WriterColumn{"pressure", w.P+order}
             };
             vec centers(Np);
             for(size_t i = 0; i < Np; i++){
@@ -90,12 +90,6 @@ public:
 
             choose_slopes_f(options, slopes);
             use_max_recon = choose_max_recon_f(options, max_recon);
-
-            time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np}, 
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
-            };
 
             //Выделяем память под вспомогательные массивы
             a = vec(Np);
@@ -116,6 +110,8 @@ public:
             if(mesh.N != w.N + 1){
                 throw std::runtime_error("Mesh and states data size mismatch");
             }
+            bc_left->fill_left(mesh, w, order);
+            bc_right->fill_right(mesh, w, order);
             delta_x = vec(N);
             for(size_t i = 0; i < N; i++){
                 delta_x[i]  = mesh.x[i+1] - mesh.x[i];
@@ -142,19 +138,20 @@ public:
         reconstruct_values(w, sl, mesh, wl, wr);
         auto t1 = tm->now();
         //Потоки
-        Riem->flux_S0(wr-1, wl+1, f);
+        Riem->flux_S0(wr.shift(1)-1, wl.shift(1)+1, f);
 
         auto t2 = tm->now();
 
         //Обновляем состояния через консервативные переменные
-        EoS->to_conservative(w.shift(order), q);
+        Q q_p = q.shift(order);
+        EoS->to_conservative(w.shift(order), q_p);
         
         for(size_t i = 0; i < N-2*order; i++){
             for(size_t j = 0; j < 3; j++){
-                q[j][i] += dt/delta_x[i+order]*(f[j][i] - f[j][i+1]);
+                q_p[j][i] += dt/delta_x[i+order]*(f[j][i] - f[j][i+1]);
             }
         }
-        EoS->to_primitive(q, w.shift(order));
+        EoS->to_primitive(q_p, w.shift(order));
 
         auto t3 = tm->now();
         double reconstruct_time = tm->to_ms(t1 - t0);
@@ -178,9 +175,9 @@ public:
         }
     }
 
-    void write(double reconstruct_time, double riem_time, double update_time, size_t recon_iter){
-        writer->remember(tm->time(), {
-                {"reconstruct_time", reconstruct_time},
+    void write(double reconstruct_time, double riem_time, double update_time, double recon_iter){
+        writer->remember(tm->time(),
+                {{"reconstruct_time", reconstruct_time},
                 {"riem_time", riem_time},
                 {"update_time", update_time},
                 {"recon_iter", recon_iter}

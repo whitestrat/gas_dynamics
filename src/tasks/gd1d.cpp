@@ -106,7 +106,7 @@ int main(int argc, const char* argv[]){
             out_step_interval = config["time"]["out_step_interval"].get<size_t>();
         } 
 
-        if(config["time"].contains("latest_step_only")){
+        if(config["time"].value("latest_step_only", false)){
             out_time_interval = t_end;
             out_by_step = false;
             out_by_time = true;
@@ -129,7 +129,7 @@ int main(int argc, const char* argv[]){
             }
         }
         else{
-            riemann_solver_name = "None";
+            riemann_solver_name = "none";
         }
 
 
@@ -145,15 +145,25 @@ int main(int argc, const char* argv[]){
         //Импорт модулей
         //Уравнение состояния
         auto EoS = ModuleLoader::import_class<eos_intf::Class>(
-            eos_name+".so", eos_intf::create_f_name, eos_intf::delete_f_name
-        );
-        EoS -> init(eos_params.data(), eos_params.size());
+            eos_name+".so", eos_intf::create_f_name, eos_intf::delete_f_name,
+            eos_params.data(), eos_params.size());
         //Решатель Римана
-        auto Riem = ModuleLoader::import_class<riemann_interface::Class>(
-            riemann_solver_name + ".so", riemann_interface::create_f_name, riemann_interface::delete_f_name
-        );
-        if(Riem){
-            Riem->init(EoS.get(), riemann_params.data(), riemann_params.size());
+        std::unique_ptr<RiemannSolver, delete_solver_f>
+        Riem(nullptr, nullptr);
+
+        if(riemann_solver_name != "none"){
+
+            Riem = ModuleLoader::import_class<riemann_interface::Class>(
+                riemann_solver_name + ".so",
+                riemann_interface::create_f_name,
+                riemann_interface::delete_f_name
+            );
+
+            Riem->init(
+                EoS.get(),
+                riemann_params.data(),
+                riemann_params.size()
+            );
         }
         //Граничные условия
         auto bc_left = ModuleLoader::import_class<bc1d_intf::Class>(
@@ -198,9 +208,14 @@ int main(int argc, const char* argv[]){
                      bc_left.get(), bc_right.get(), writer.get(),
                     &tm, solver_options);
         
+        auto t0 = tm.now();
+        size_t steps = 0;
         while (tm.continue_calc()) {
+            steps++;
             solver->advance(CFL);
         }
+        auto t1 = tm.now();
+        writer->write_constants({{"cpu_s", tm.to_ms(t1-t0)*1e-3}, {"steps", (double)steps}});
         writer->write();
 
     } catch (const std::exception& error) {

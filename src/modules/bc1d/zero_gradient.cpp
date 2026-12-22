@@ -43,22 +43,22 @@ public:
         }
     }
 
-    void fill_left(vec x, vec u, size_t order) const override {
-        size_t N = u.size();
-        for(size_t i = 0; i < order; i++){
-            size_t fic = order - 1 - i;
-            size_t phys =  order + i;
-            x[fic] = x[fic + 1] - (x[phys + 1] - x[phys]);
-            u[fic] = u[phys];
+    void fill_left(vec& x, vec& u, size_t order) const override {
+        //Для переноса только равномерная сетка
+        double h = x[order+1] - x[order];
+        for(size_t i = order; i > 0; i--){
+            x[i-1] = x[i] - h;
+            u[i-1] = u[i];
         }
     }
-    void fill_right(vec x, vec u, size_t order) const override {
+
+    void fill_right(vec& x, vec& u, size_t order) const override {
         size_t N = u.size();
-        for(size_t i = 0; i < order; i++){
-            size_t fic = N - order + i;
-            size_t phys = N - 1 - order - i;
-            x[fic] = x[fic + 1] - (x[phys + 1] - x[phys]);
-            u[fic] = u[phys];
+        //Для переноса только равномерная сетка
+        double h = x[N-order] - x[N-order-1];
+        for(size_t i = N-order; i < N; i++){
+            x[i+1] = x[i] + h;
+            u[i] = u[i-1];
         }
     }
 };

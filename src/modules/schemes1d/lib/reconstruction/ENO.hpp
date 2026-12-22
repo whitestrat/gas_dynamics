@@ -22,7 +22,7 @@ class Reconstruction{
         //Посчитать давление и энтальпию
         size_t n = q.N;
         double * p = H.data();
-        EoS -> pressure(q, p);
+        EoS -> pressure_by_conservative(q, p);
         //Средние по Роу
         double sq_rho_l = std::sqrt(q.rho[0]);
         double sq_rho_r;
@@ -45,6 +45,7 @@ class Reconstruction{
             h_l = h_r;
         }
         //Скорость звука
+        H.resize(n-1);
         EoS -> sound_speed(H, u, c);
     }
 
@@ -89,10 +90,11 @@ public:
         }
     }
 
+    // CHECK: CHAR_VARS
     //Реконструкция в характеристических переменных
     void haract_reconstruction(Q q, Q left, Q right){
         size_t n = q.N;
-        vec u(n); vec H(n); vec c(n);
+        vec u(n-1); vec H(n); vec c(n-1);
         Rou(q, u, H, c);
 
         Container haract_container; haract_container.alocate(5);
@@ -119,6 +121,7 @@ public:
     }
 };
 
+// CHECK: ENO3_RECON
 class ENO : public Reconstruction{
     //выбор шаблона
      size_t eno_template(Q q, size_t i, size_t j){
@@ -169,6 +172,7 @@ public:
     using Reconstruction::Reconstruction;
 };
 
+// CHECK: WENO5_WEIGHTS
 class WENO : public Reconstruction{
     //side = 0 - левая, side = 1 - правая
     vec weno_weights(Q q, size_t i, size_t j, size_t side){ 

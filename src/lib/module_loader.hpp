@@ -56,9 +56,6 @@ public:
     static std::unique_ptr<Class, void (*)(Class*)> import_class(
         const std::string& module_path, const char* create_name, const char* destroy_name
     ){
-        if(module_path == "None.so"){
-            return std::unique_ptr<Class, void (*)(Class*)>(nullptr, nullptr);
-        }
         auto create = import<Class* (*)()>(module_path, create_name);
         auto destroy = import<void (*)(Class*)>(module_path, destroy_name);
 
@@ -72,10 +69,6 @@ public:
         const std::string& module_path, const char* create_name, const char* destroy_name,
         const double* params, size_t n
     ){  
-        if(module_path == "None.so"){
-            return std::unique_ptr<Class, void (*)(Class*)>(nullptr, nullptr);
-        }
-
         auto create = import<Class* (*)(const double* params, size_t n)>(module_path, create_name);
         auto destroy = import<void (*)(Class*)>(module_path, destroy_name);
 

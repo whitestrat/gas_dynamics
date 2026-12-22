@@ -48,7 +48,7 @@ public:
     }
 
 
-    void fill_left(vec x, vec u, size_t order) const override {
+    void fill_left(vec& x, vec& u, size_t order) const override {
         size_t N = u.size();
         for(size_t i = 0; i < order; i++){
             size_t fic = order - 1 - i;
@@ -57,12 +57,12 @@ public:
             u[fic] = -u[phys];
         }
     }
-    void fill_right(vec x, vec u, size_t order) const override {
+    void fill_right(vec& x, vec& u, size_t order) const override {
         size_t N = u.size();
         for(size_t i = 0; i < order; i++){
             size_t fic = N - order + i;
             size_t phys = N - 1 - order - i;
-            x[fic] = x[fic + 1] - (x[phys + 1] - x[phys]);
+            x[fic+1] = x[fic] + (x[phys + 1] - x[phys]);
             u[fic] = -u[phys];
         }
     }
