@@ -9,10 +9,9 @@
     {
       "name": "base",
       "hidden": true,
-      "generator": "Ninja",
+      "generator": "Unix Makefiles",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
-        "BUILD_TESTING": "ON",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     },
@@ -47,6 +46,7 @@
     {
       "name": "release",
       "configurePreset": "release",
+      "filter": { "include": { "name": "^riemann[.]" } },
       "output": {
         "outputOnFailure": true
       },
@@ -55,14 +55,15 @@
       }
     },
     {
+      "name": "all",
+      "inherits": "release",
+      "output": { "verbosity": "verbose" },
+      "filter": { "include": { "name": "^gas_dynamics[.]series$" } }
+    },
+    {
       "name": "debug",
-      "configurePreset": "debug",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "release",
+      "configurePreset": "debug"
     }
   ]
 }

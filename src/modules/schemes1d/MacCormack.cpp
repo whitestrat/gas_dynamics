@@ -131,6 +131,7 @@ public:
     
     // CHECK: MACCORMACK_VISC
     void viscosity(){
+        if(N < 4) return;
         EoS -> pressure(q, p.data());
         double dxr = mesh.x[3] - mesh.x[1];
         double dxl = mesh.x[2] - mesh.x[0];
@@ -183,18 +184,15 @@ public:
         EoS -> flows_by_conservative(q, f);
         //Получить значение предиктора
         for(size_t j = 0; j < 3; j++){ 
-            for(size_t i = dir; i < N-1+dir; i++){
+            for(size_t i = 1; i < N-1; i++){
                 q_pred[j][i] = q[j][i] - 
                         dt*2.0/(mesh.x[i+2-dir] - mesh.x[i-dir])*(f[j][i+1-dir] - f[j][i-dir]);
             }
         }
         //Посчитать потоки по значениям предиктора
-        if(backward_first){
-            EoS -> flows_by_conservative(q_pred+1, f+1);
-        }
-        else{
-            EoS -> flows_by_conservative(q_pred-1, f-1);
-        }
+        bc_left->fill_left(mesh, q_pred, order);
+        bc_right->fill_right(mesh, q_pred, order);
+        EoS -> flows_by_conservative(q_pred, f);
         //Корректор
         for(size_t j = 0; j < 3; j++){ 
             for(size_t i = 1; i < N-1; i++){
@@ -215,13 +213,13 @@ public:
                 }
             }
         }
+        //Проверка
+        check();
         auto t1 = tm->now();
         if(tm->should_write()){
             write(tm->to_ms(t1-t0));
         }
 
-        //Проверка
-        check();
     }
     //Проверка на разрушение расчёта
     void check(){

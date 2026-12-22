@@ -16,7 +16,7 @@ inline bool positive(double v) { return std::isfinite(v) && v > 0.0; }
 
 // При разрушении расчета выбрасывается соответствующая ошибка
 void calc_error(const char* message, std::size_t i /*номер шага разрушения*/) {
-    throw std::runtime_error(std::string("RiemannRoe:: ") + message + " at index " + std::to_string(i));
+    throw std::runtime_error(std::string("invalid value in cell: RiemannRoe:: ") + message + " at index " + std::to_string(i));
 }
 
 

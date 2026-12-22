@@ -174,6 +174,9 @@ public:
         reconstruct_values(tilde_w, sl.shift(1), mesh.shift(1), wl.shift(1), wr.shift(1));
         auto t3 = tm->now();
         //Потоки
+        if(use_max_recon && bc_left->is_periodic() && bc_right->is_periodic()){
+            match_periodic_faces(wl.shift(1), wr.shift(1));
+        }
         Riem->flux_S0(wr.shift(1)-1, wl.shift(1)+1, f);
         auto t4 = tm->now();
         //Обновление только физических ячеек

@@ -138,6 +138,9 @@ public:
         reconstruct_values(w, sl, mesh, wl, wr);
         auto t1 = tm->now();
         //Потоки
+        if(use_max_recon && bc_left->is_periodic() && bc_right->is_periodic()){
+            match_periodic_faces(wl.shift(1), wr.shift(1));
+        }
         Riem->flux_S0(wr.shift(1)-1, wl.shift(1)+1, f);
 
         auto t2 = tm->now();

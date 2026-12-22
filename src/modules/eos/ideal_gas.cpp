@@ -210,6 +210,27 @@ public:
         pressure_by_conservative(q, result);
     }
 
+    void flows(W w, F result, const std::size_t* face_indices) const override {
+        for (std::size_t i = 0; i < w.N; ++i) {
+            const std::size_t face = face_indices ? face_indices[i] : i;
+            if (face >= result.N) {
+                throw std::invalid_argument("Flux array is too small");
+            }
+            const double rho = w.rho[i];
+            const double u = w.u[i];
+            const double p = w.P[i];
+            if (!positive(rho) || !positive(p) || !ok(u)) {
+                throw std::runtime_error("invalid value in cell: flux at face " + std::to_string(face));
+            }
+
+            const double mass = rho * u;
+            const double energy = p / (gamma_ - 1.0) + 0.5 * mass * u;
+            result.F_m[face] = mass;
+            result.F_imp[face] = mass * u + p;
+            result.F_e[face] = (energy + p) * u;
+        }
+    }
+
     void flows_by_conservative(Q q, F result) const override {
         if (result.N < q.N) {
             throw std::invalid_argument("Flux array is too small");

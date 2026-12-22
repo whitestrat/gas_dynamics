@@ -105,7 +105,7 @@ junit.xml
 # Директории для пользовательских расчётов
 /sandbox/
 /runs/
-/results/
+/results/runs/
 /calculations/
 
 # Автоматически созданные результаты внутри examples
@@ -173,6 +173,7 @@ logs/
 Thumbs.db
 Thumbs.db:encryptable
 Desktop.ini
+*:Zone.Identifier
 $RECYCLE.BIN/
 
 # Linux

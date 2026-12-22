@@ -62,7 +62,9 @@ size_t semenov(const W& w, const Mesh& mesh, W& result){
         std::vector<bool> to_op(w.N, true);
         bool cont = true;
         while(cont){
-            iter_number++;
+            if (++iter_number > std::max<size_t>(1000, 10*w.N)) {
+                throw std::runtime_error("invalid value in cell: реконструкция Семёнова не сошлась");
+            }
             cont = false;
         for(size_t i = 1; i < w.N-1; i++){ //Первую и последнюю ячейку не меняем
             if(!to_op[i]){continue;}
@@ -106,7 +108,9 @@ size_t simultaneous_tilt(const W& w, const Mesh& mesh, W& result){
         bool cont = true;
         while(cont){
             cont = false;
-            iter_number++;
+            if (++iter_number > std::max<size_t>(1000, 10*w.N)) {
+                throw std::runtime_error("invalid value in cell: реконструкция Семёнова не сошлась");
+            }
 
             new_slope[0] = result[j][0];
             new_slope[N-1] = result[j][N-1];
@@ -189,4 +193,11 @@ bool choose_max_recon_f(std::unordered_map<std::string, std::string>& options, m
     }
     func = nullptr;
     return false;
+}
+inline void match_periodic_faces(W left, W right){
+    const size_t last = left.N - 1;
+    for(size_t j = 0; j < 3; j++){
+        left[j][last] = left[j][1];
+        right[j][0] = right[j][last-1];
+    }
 }

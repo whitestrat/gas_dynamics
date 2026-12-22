@@ -16,7 +16,7 @@ inline bool positive(double v) { return std::isfinite(v) && v > 0.0; }
 
 // При разрушении расчета выбрасывается соответствующая ошибка
 void calc_error(const char* message, std::size_t i /*номер шага разрушения*/) {
-    throw std::runtime_error(std::string("RiemannExact::") + message + " at index " + std::to_string(i));
+    throw std::runtime_error(std::string("invalid value in cell: RiemannExact::") + message + " at index " + std::to_string(i));
 }
 
 
@@ -119,7 +119,7 @@ public:
 
     // Функция W(S) Феде для задачи Римана
     // CHECK: RIEMANN_EXACT
-    void primitive_S(W wL, W wR, const double* S, W result) const {
+    void primitive_S(W wL, W wR, const double* S, W result) const override {
         if (!S || wL.N != wR.N || wL.N != result.N) {
             throw std::invalid_argument("RiemannExact:: primitive_S: empty S/wL/wR/result or different size");
         }
@@ -551,7 +551,7 @@ private:
 
     // Решение задачи Римана
     void solve_exact(W wL, W wR, F result, const std::size_t* face_ind = nullptr) const {
-        if (wL.N != wR.N || wL.N != result.N) {
+        if (wL.N != wR.N || (face_ind == nullptr && wL.N != result.N)) {
             throw std::invalid_argument("RiemannExact:: solve_exact: empty S/wL/wR/result or different size");
         }
         

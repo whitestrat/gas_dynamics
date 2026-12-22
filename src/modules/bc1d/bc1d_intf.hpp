@@ -5,6 +5,7 @@
 class BC1d{
 public:
     virtual ~BC1d() = default;
+    virtual bool is_periodic() const { return false; }
     virtual void init(const vec& params) = 0;
     virtual void fill_left(Mesh mesh, W w, size_t order) const = 0;
     virtual void fill_right(Mesh mesh, W w, size_t order) const = 0;

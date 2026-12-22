@@ -3,6 +3,7 @@
 #include <fstream>
 #include <string>
 #include <exception>
+#include <ctime>
 #include <cmath>
 #include <unordered_map>
 
@@ -51,6 +52,7 @@ int main(int argc, const char* argv[]){
     std::string out_path;
     std::string mesh_path;
     std::string initial_state_path;
+    std::string initial_state_layout;
     std::string left_boundary_type;
     vec lb_params;
     std::string right_boundary_type;
@@ -69,6 +71,7 @@ int main(int argc, const char* argv[]){
     std::unordered_map<std::string, std::string> solver_options;
     std::string eos_name;
     vec eos_params;
+    // CHECK: INPUT_PARSE
     try{
         if(TASK_TYPE != config["type"]){
             std::cerr << "wrong task type" << std::endl;
@@ -78,6 +81,7 @@ int main(int argc, const char* argv[]){
         mesh_path = config["mesh"];
 
         initial_state_path = config["initial_state"];
+        initial_state_layout = config.value("initial_state_layout", "cells");
 
         left_boundary_type = config["boundary"]["left"]["type"];
         right_boundary_type = config["boundary"]["right"]["type"];
@@ -130,6 +134,9 @@ int main(int argc, const char* argv[]){
         }
         else{
             riemann_solver_name = "none";
+        }
+        if (riemann_solver_name == "none" && solver_name != "maccormack") {
+            throw std::invalid_argument("Set the Riemann solver for " + solver_name);
         }
 
 
@@ -204,19 +211,69 @@ int main(int argc, const char* argv[]){
         vec P_0 = initial_state_file.GetColumn<double>("P");
 
 
-        solver->init(x_0, rho_0, u_0, P_0, EoS.get(), Riem.get(), 
+        size_t n_fic = solver->get_order();
+        const bool point_input = initial_state_layout == "points";
+        if (!point_input && initial_state_layout != "cells") {
+            throw std::invalid_argument("Неизвестный формат начального состояния.");
+        }
+        if (x_0.size() <= n_fic) {
+            throw std::invalid_argument("Размеры сетки и начальных данных не совпадают.");
+        }
+        size_t Np = x_0.size() - 1; // Число физических ячеек
+        const size_t initial_size = point_input ? 4*Np+1 : Np;
+        if (rho_0.size() != initial_size || u_0.size() != initial_size || P_0.size() != initial_size) {
+            throw std::invalid_argument("Размеры сетки и начальных данных не совпадают.");
+        }
+        for (size_t i = 0; i < Np; ++i) {
+            if (!(x_0[i + 1] > x_0[i]) || !std::isfinite(x_0[i + 1]) ||
+                !std::isfinite(x_0[i])) {
+                throw std::invalid_argument("Некорректная сетка.");
+            }
+        }
+        for (size_t i = 0; i < initial_size; ++i) {
+            if (!std::isfinite(u_0[i]) || !(rho_0[i] > 0.0) || !(P_0[i] > 0.0) ||
+                !std::isfinite(rho_0[i]) || !std::isfinite(P_0[i])) {
+                throw std::invalid_argument("Некорректное начальное состояние.");
+            }
+        }
+
+        // Прежний формат с одним состоянием в ячейке передаём как постоянное состояние.
+        if (!point_input) {
+            for (vec* values : {&rho_0, &u_0, &P_0}) {
+                vec points(4*Np+1);
+                for (size_t i = 0; i < Np; ++i) {
+                    for (size_t j = 0; j < 4; ++j) {
+                        points[4*i+j] = (*values)[i];
+                    }
+                }
+                points.back() = values->back();
+                values->swap(points);
+            }
+        }
+
+        solver->init(x_0, rho_0, u_0, P_0, EoS.get(), Riem.get(),
                      bc_left.get(), bc_right.get(), writer.get(),
                     &tm, solver_options);
         
-        auto t0 = tm.now();
-        size_t steps = 0;
-        while (tm.continue_calc()) {
-            steps++;
-            solver->advance(CFL);
+        std::size_t steps = 0;
+        const auto output_before = writer->layer_output_ticks;
+        const auto loop_start = std::clock();
+        std::exception_ptr failure;
+        try {
+            while (tm.continue_calc()) {
+                ++steps;
+                solver->advance(CFL);
+            }
+        } catch (...) {
+            failure = std::current_exception();
         }
-        auto t1 = tm.now();
-        writer->write_constants({{"cpu_s", tm.to_ms(t1-t0)*1e-3}, {"steps", (double)steps}});
+        const auto loop_ticks = std::clock() - loop_start - (writer->layer_output_ticks - output_before);
+        writer->write_constants({
+            {"cpu_s", static_cast<double>(loop_ticks) / CLOCKS_PER_SEC},
+            {"steps", static_cast<double>(steps)}
+        });
         writer->write();
+        if (failure) std::rethrow_exception(failure);
 
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

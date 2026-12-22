@@ -1,0 +1,221 @@
+{
+  "domain": [0.0, 1.0],
+  "discontinuity": 0.5,
+  "initial_state_layout": "points",
+  "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "weno5", "semenov", "semenov_sim", "maccormack"],
+  "riemann_by_solver": {"eno3": "hllc", "weno5": "hllc", "maccormack": "none"},
+  "solver_options": {"maccormack": {"viscosity": "1"}},
+  "entropy_wave": {
+    "time": 1.0,
+    "density": 1.0,
+    "amplitude": 0.2,
+    "velocity": 1.0,
+    "pressure": 1.0
+  },
+  "riemann_params": {"eps": 1e-6, "max_iter": 100},
+  "series": {
+    "part2": {
+      "kind": "profiles",
+      "runs": [
+        {"tests": ["sod"], "N": [200], "CFL": [0.4], "CFL_by_solver": {"maccormack": [0.8]}},
+        {"tests": ["toro1", "toro3", "toro4", "toro5"], "N": [100, 200], "CFL": [0.4]},
+        {
+          "tests": ["toro2"], "N": [100, 200], "CFL": [0.4], "CFL_by_solver": {"weno5": [0.2], "maccormack": [0.05]},
+          "solver_options": {
+            "eno3": {"reconstruction_variables": "conservative"},
+            "weno5": {"reconstruction_variables": "conservative"}
+          }
+        }
+      ]
+    },
+    "part3": {
+      "kind": "cfl",
+      "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "weno5"],
+      "riemann_by_solver": {},
+      "CFL": [0.3, 0.4, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.9, 1.0, 1.1],
+      "limit_tests": ["toro_1", "toro_2", "toro_3", "toro_4"],
+      "tv_tolerance": 0.02,
+      "plot_N": 400,
+      "runs": [
+        {"tests": ["toro_1", "toro_2", "toro_3", "toro_4"], "N": [200, 400, 800]},
+        {"tests": ["toro_5"], "N": [400]}
+      ]
+    },
+    "part4": {
+      "kind": "convergence",
+      "runs": [
+        {"tests": ["sod"], "N": [50, 100, 200, 400, 800], "CFL": [0.4], "CFL_by_solver": {"maccormack": [0.8]}},
+        {"tests": ["toro1", "toro4", "toro5"], "N": [100, 200, 400, 800], "CFL": [0.4]},
+        {"tests": ["toro3"], "N": [100, 200, 400, 800], "CFL": [0.4], "CFL_by_solver": {"maccormack": [0.25]}},
+        {
+          "tests": ["toro2"], "N": [100, 200, 400, 800], "CFL": [0.4], "CFL_by_solver": {"weno5": [0.2], "maccormack": [0.05]},
+          "solver_options": {
+            "eno3": {"reconstruction_variables": "conservative"},
+            "weno5": {"reconstruction_variables": "conservative"}
+          }
+        },
+        {
+          "tests": ["entropy_wave"],
+          "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "semenov", "semenov_sim", "maccormack"],
+          "N": [20, 40, 80, 160],
+          "CFL": [0.4],
+          "CFL_by_solver": {"maccormack": [0.8]},
+          "solver_options": {"maccormack": {"viscosity": "None"}}
+        },
+        {
+          "tests": ["smooth_variable_cfl"],
+          "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "semenov", "semenov_sim", "maccormack"],
+          "N": [20, 40, 80, 160],
+          "CFL_by_N": {"20": 0.4, "40": 0.2, "80": 0.1, "160": 0.05},
+          "solver_options": {"maccormack": {"viscosity": "None"}}
+        },
+        {
+          "tests": ["entropy_wave"],
+          "solvers": ["weno5"],
+          "N": [20, 40, 80, 160],
+          "CFL_power": 0.6666666666666666,
+          "CFL": [0.4]
+        },
+        {
+          "tests": ["smooth_fixed_cfl"],
+          "solvers": ["weno5"],
+          "N": [20, 40, 80, 160],
+          "CFL": [0.4]
+        }
+      ]
+    },
+    "part5": {
+      "kind": "timing",
+      "runs": [
+        {
+          "tests": ["sod"],
+          "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "weno5"],
+          "N": [50, 100, 200, 400, 800],
+          "CFL_from": {"series": "part3", "test": "toro_1", "N": 400}
+        },
+        {
+          "tests": ["sod"],
+          "solvers": ["semenov", "semenov_sim", "maccormack"],
+          "N": [50, 100, 200, 400, 800],
+          "CFL": [0.4],
+          "CFL_by_solver": {"maccormack": [0.8]}
+        },
+        {
+          "tests": ["smooth_timing"],
+          "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "semenov", "semenov_sim", "maccormack"],
+          "N": [20, 40, 80, 160, 320],
+          "CFL": [0.4],
+          "CFL_by_solver": {"maccormack": [0.8]},
+          "solver_options": {"maccormack": {"viscosity": "None"}}
+        },
+        {
+          "tests": ["smooth_timing"],
+          "solvers": ["weno5"],
+          "N": [20, 40, 80, 160, 320],
+          "CFL_power": 0.6666666666666666,
+          "CFL": [0.4]
+        }
+      ]
+    },
+    "part6": {
+      "kind": "riemann_compare",
+      "solvers": ["godunov"],
+      "riemann_solvers": {"exact": [1e-6, 100], "roe": [], "osher": [1], "hll": [], "hllc": []},
+      "runs": [{"tests": ["sod", "toro1", "toro2", "toro3", "toro4", "toro5"], "N": [100], "CFL": [0.45]}]
+    },
+    "part7": {
+      "kind": "transfer",
+      "solver_options": {
+        "tvd_minmod": {"limiter": "minmod"}, "tvd_vanleer": {"limiter": "vanLeer"},
+        "tvd_superbee": {"limiter": "superbee"}, "tvd_mc": {"limiter": "MC"}
+      },
+      "runs": [
+        {"tests": ["lin_sine"], "solvers": ["upwind", "lax_friedrichs", "lax_wendroff", "beam_warming"],
+         "N": [20, 40, 80, 160, 320], "CFL": [0.5]},
+        {"tests": ["adv_step"], "solvers": ["upwind", "lax_friedrichs", "lax_wendroff", "beam_warming",
+                                             "tvd_minmod", "tvd_vanleer", "tvd_superbee", "tvd_mc"],
+         "N": [100, 400], "CFL": [0.5]}
+      ]
+    },
+    "part8": {
+      "kind": "cross",
+      "solvers": ["cross_q0", "cross_q1", "cross_q2", "cross_q12"],
+      "solver_options": {
+        "cross_q0": {"viscosity": "nothing"}, "cross_q1": {"viscosity": "linear"},
+        "cross_q2": {"viscosity": "quadratic"}, "cross_q12": {"viscosity": "total"}
+      },
+      "runs": [
+        {"tests": ["sod", "toro3"], "N": [200], "CFL": [0.4], "energy_form": "nondivergent"},
+        {"tests": ["sod", "toro3"], "N": [200], "CFL": [0.4], "energy_form": "divergent"},
+        {"tests": ["sod", "toro3"], "N": [200], "CFL": [0.4], "energy_form": "weighted"}
+      ]
+    },
+    "riemann": {
+      "kind": "checks",
+      "checks": [
+        {
+          "executable": "riemann_problem",
+          "case": "sod",
+          "sample_x": 0.6,
+          "expected": {"p_star": 0.3031301781, "u_star": 0.9274526200}
+        },
+        {
+          "executable": "riemann_problem",
+          "case": "toro1",
+          "samples": [
+            [9, 1, 0.75, 1],
+            [29, 0.743711848678377, 1.09017996384994, 0.660642609386969],
+            [44, 0.579866687480324, 1.36090551909256, 0.466293566839856],
+            [64, 0.339700234901907, 1.36090551909256, 0.466293566839856],
+            [89, 0.125, 0, 0.1]
+          ]
+        },
+        {
+          "executable": "riemann_problem",
+          "case": "toro2",
+          "samples": [
+            [4, 1, -2, 0.4],
+            [24, 0.264613412513263, -1.12639043553768, 0.0621894314398819],
+            [47, 0.0218521182068128, 0, 0.00189387342005476],
+            [52, 0.0218521182068128, 0, 0.00189387342005476],
+            [74, 0.239958752644050, 1.07083487998212, 0.0542314511113946],
+            [94, 1, 2, 0.4]
+          ]
+        },
+        {
+          "executable": "riemann_problem",
+          "case": "toro3",
+          "samples": [
+            [2, 1, 0, 1000],
+            [19, 0.759825018627278, 9.99992266756062, 680.767830591072],
+            [49, 0.575062298476555, 19.5974513887231, 460.893787491384],
+            [75, 5.99924070479623, 19.5974513887231, 460.893787491384],
+            [89, 1, 0, 0.01]
+          ]
+        },
+        {
+          "executable": "riemann_problem",
+          "case": "toro4",
+          "samples": [
+            [24, 5.99924, 19.5975, 460.894],
+            [54, 14.2823499519784, 8.68977441163238, 1691.64695539913],
+            [76, 31.0426016416199, 8.68977441163238, 1691.64695539913],
+            [94, 5.99242, -6.19633, 46.095]
+          ]
+        },
+        {
+          "executable": "riemann_problem",
+          "case": "toro5",
+          "samples": [
+            [4, 1, -19.59745, 1000],
+            [24, 0.782178991064785, -10.6274301102172, 708.971219673888],
+            [64, 0.575062298476555, 0.00000138872305244123, 460.893787491384],
+            [82, 5.99924070479623, 0.00000138872305244123, 460.893787491384],
+            [94, 1, -19.59745, 0.01]
+          ]
+        },
+        {"executable": "gd1d", "conservation": true}
+      ]
+    }
+  }
+}
