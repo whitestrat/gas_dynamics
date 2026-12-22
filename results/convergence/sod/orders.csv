@@ -1,0 +1,6 @@
+scheme,flux,CFL,first_N,last_N,mean_order_L1
+godunov,exact,0.4,50,800,0.6302344823973143
+godunov_kolgan,exact,0.4,50,800,0.811569556723986
+gkr,exact,0.4,50,800,0.8212799146128663
+eno3,hllc,0.4,50,800,0.8869054736899754
+weno5,hllc,0.4,50,800,0.9311789616926128

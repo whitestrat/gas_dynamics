@@ -141,14 +141,10 @@ int main(int argc, const char* argv[]){
             eos_name+".so", eos_intf::create_f_name, eos_intf::delete_f_name,
             eos_params.data(), eos_params.size());
         //Решатель Римана
-        const auto riemann_module = riemann_solver_name + ".so";
-        auto create_riemann = ModuleLoader::import<create_solver_f>(
-            riemann_module, riemann_interface::create_f_name);
-        auto destroy_riemann = ModuleLoader::import<delete_solver_f>(
-            riemann_module, riemann_interface::delete_f_name);
-        std::unique_ptr<RiemannSolver, delete_solver_f> Riem(
-            create_riemann(EoS.get(), riemann_params.data(), riemann_params.size()), destroy_riemann);
-        if (!Riem) throw std::runtime_error("Не удалось создать решатель Римана.");
+        auto Riem = ModuleLoader::import_class<riemann_interface::Class>(
+            riemann_solver_name + ".so", riemann_interface::create_f_name,
+            riemann_interface::delete_f_name);
+        Riem->init(EoS.get(), riemann_params.data(), riemann_params.size());
         //Граничные условия
         auto bc_left = ModuleLoader::import_class<bc1d_intf::Class>(
             left_boundary_type+".so", bc1d_intf::create_f_name, bc1d_intf::delete_f_name

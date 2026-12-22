@@ -1,14 +1,16 @@
 import json
-import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
 from calculation import Calculation, read_json
+from gd1d import initial_state_points
 from mesh_1d import Mesh1d
 from riemann_problem import RiemannProblem
 
 TORO = Path("python/test/toro.json")
+SMOOTH_CASES = ("smooth_variable_cfl", "smooth_fixed_cfl", "smooth_timing")
 PROFILE_FIELDS = ("density", "velocity", "pressure", "internal_energy")
 
 DEFAULT_CFL = {"godunov_kolgan": 0.4, "eno3": 0.4, "weno5": 0.4}
@@ -35,8 +37,14 @@ def load_cases(suite):
         states["gamma"] = gamma
         states["boundary"] = "zero_gradient"
         cases[f"toro_{item['test']}"] = states
+    for item in toro.get("riemann_comparison", []):
+        cases[item["name"]] = {
+            "left": item["left"], "right": item["right"], "time": item["t_end"],
+            "discontinuity": item["x0"], "gamma": gamma, "boundary": "zero_gradient",
+        }
     cases["entropy_wave"] = dict(suite["entropy_wave"], gamma=gamma, boundary="periodic")
-    cases["smooth_variable_cfl"] = cases["entropy_wave"]
+    for name in SMOOTH_CASES:
+        cases[name] = cases["entropy_wave"]
     return cases
 
 
@@ -52,46 +60,65 @@ def entropy_profile(nodes, case, time):
     return np.column_stack((density, velocity, pressure))
 
 
+def riemann_calculation(directory, mesh, case, x0):
+    states = {}
+    for side in ("left", "right"):
+        states[side] = dict(zip(PROFILE_FIELDS[:3], case[side]))
+    task = RiemannProblem(
+        mesh=mesh,
+        states=states,
+        time={"t_end": case["time"]},
+        modules={"eos_params": {"gamma": case["gamma"]}},
+        discontinuity=x0,
+    )
+    return Calculation(directory, task)
+
+
 def prepare_reference(folder, n, case, suite, bin_dir):
     domain = suite["domain"]
     gamma = case["gamma"]
     mesh = Mesh1d(*domain, n)
     mesh.write(folder)
     nodes = mesh.nodes
+    layout = suite.get("initial_state_layout", "cells")
+    points = initial_state_points(nodes, layout)
 
     if "left" in case:
-        x0 = suite["discontinuity"]
-        centers = (nodes[:-1] + nodes[1:]) / 2
-        initial = np.where(centers[:, None] < x0, case["left"], case["right"])
+        x0 = case.get("discontinuity", suite["discontinuity"])
+        initial = np.where(points[:, None] < x0, case["left"], case["right"])
 
-        args = (n, gamma, case["time"], x0, *domain, *case["left"], *case["right"])
-        process = subprocess.run(
-            [str(bin_dir / "godunov_reference")], input=" ".join(map(str, args)),
-            text=True, capture_output=True,
-        )
-
-        if process.returncode:
-            reason = process.stderr.strip() or f"код выхода {process.returncode}"
-            raise RuntimeError(f"Ошибка расчёта эталона в {folder}: {reason}")
-
-        exact = np.loadtxt(process.stdout.splitlines(), delimiter=",", ndmin=2)
+        with TemporaryDirectory() as directory:
+            calc = riemann_calculation(directory, folder / "mesh.csv", case, x0)
+            process = calc.run(bin_dir, check=False, capture_output=True)
+            if process.returncode:
+                raise RuntimeError(f"Ошибка расчёта эталона в {folder}: {process.stderr.strip()}")
+            profile = calc.load_layer()
+            final = np.column_stack([profile[name] for name in PROFILE_FIELDS[:3]])
 
     else:
-        initial = entropy_profile(nodes, case, 0)
+        if layout == "points":
+            phase = 2 * np.pi * (points - nodes[0]) / (nodes[-1] - nodes[0])
+            density = case["density"] + case["amplitude"] * np.sin(phase)
+            velocity = np.full_like(density, case["velocity"])
+            pressure = np.full_like(density, case["pressure"])
+            initial = np.column_stack((density, velocity, pressure))
+        else:
+            initial = entropy_profile(nodes, case, 0)
         final = entropy_profile(nodes, case, case["time"])
-        energy = final[:, 2] / ((gamma - 1) * final[:, 0])
-        exact = np.column_stack((final, energy))
 
+    energy = final[:, 2] / ((gamma - 1) * final[:, 0])
+    exact = np.column_stack((final, energy))
     save_csv(folder / "initial_state.csv", initial, ("rho", "u", "P"))
     save_csv(folder / "reference.csv", exact, PROFILE_FIELDS)
 
 
-def solver_config(directory, inputs, case, suite, module, cfl):
+def solver_config(directory, inputs, case, suite, run):
+    module = run["scheme"]
+    cfl = run.get("CFL")
     boundary = {"type": case["boundary"], "params": {}}
     time = {"t_end": case["time"], "CFL": cfl, "latest_step_only": True}
     solver = {"name": module}
-    solver_options = suite.get("solver_options", {})
-    options = solver_options.get(module)
+    options = run.get("solver_options")
     if module in ("eno3", "weno5"):
         solver["name"] = "eno"
         options = dict(options or {})
@@ -99,20 +126,24 @@ def solver_config(directory, inputs, case, suite, module, cfl):
     if options:
         solver["options"] = options
 
+    modules = {
+        "solver": solver,
+        "eos": "ideal_gas",
+        "eos_params": {"gamma": case["gamma"]},
+    }
+    if run["riemann_solver"] != "none":
+        modules["riemann_solver"] = run["riemann_solver"]
+        modules["riemann_params"] = run["riemann_params"]
+
     return {
         "type": "gd1d",
         "path": str(directory),
         "mesh": str(inputs / "mesh.csv"),
         "initial_state": str(inputs / "initial_state.csv"),
+        "initial_state_layout": suite.get("initial_state_layout", "cells"),
         "boundary": {"left": boundary, "right": boundary},
         "time": time,
-        "modules": {
-            "solver": solver,
-            "eos": "ideal_gas",
-            "eos_params": {"gamma": case["gamma"]},
-            "riemann_solver": suite.get("riemann_solver", "exact"),
-            "riemann_params": suite.get("riemann_params", []),
-        },
+        "modules": modules,
     }
 
 
@@ -143,20 +174,37 @@ def select_cfl_values(spec, group, scheme, n, selected_series):
 
 
 def plan_series(name, spec, suite, selected_series):
-    
+    default_flux = suite.get("riemann_solver", "exact")
+    default_params = suite.get("riemann_params", [])
+    flux_by_solver = spec.get("riemann_by_solver", suite.get("riemann_by_solver", {}))
     runs = []
     for group in spec["runs"]:
-        
+        fluxes = group.get("riemann_solvers", spec.get("riemann_solvers"))
+        solver_options = suite.get("solver_options", {}).copy()
+        solver_options.update(group.get("solver_options", {}))
+        schemes = group.get("solvers", spec.get("solvers", suite["solvers"]))
+        cfl_power = group.get("CFL_power")
         cfl_by_solver = group.get("CFL_by_solver", {})
-        
+
+        choices = []
+        for scheme in schemes:
+            if fluxes is None:
+                flux = flux_by_solver.get(scheme, default_flux)
+                params = default_params if flux == default_flux else []
+                choices.append((scheme, flux, params))
+            else:
+                for flux, params in fluxes.items():
+                    choices.append((scheme, flux, params))
+
         for test in group["tests"]:
-            
-            reference_case = "entropy_wave" if test == "smooth_variable_cfl" else test
-            
-            for scheme in suite["solvers"]:
+            reference_case = "entropy_wave" if test in SMOOTH_CASES else test
+
+            for scheme, flux, params in choices:
                 scheme_cfl = cfl_by_solver.get(scheme)
-                variable_cfl = "CFL_by_N" in group or isinstance(scheme_cfl, dict)
+                variable_cfl = cfl_power is not None or "CFL_by_N" in group or isinstance(scheme_cfl, dict)
                 base = Path(name) / test / scheme
+                if fluxes is not None:
+                    base /= flux
 
                 for n in group["N"]:
                     values, source = select_cfl_values(spec, group, scheme, n, selected_series)
@@ -166,12 +214,21 @@ def plan_series(name, spec, suite, selected_series):
                         run = {
                             "test": test,
                             "scheme": scheme,
+                            "riemann_solver": flux,
+                            "riemann_params": params,
                             "N": n,
                             "variable_cfl": variable_cfl,
                             "reference": reference.as_posix(),
                         }
+                        if scheme in solver_options:
+                            run["solver_options"] = solver_options[scheme]
                         if source is None:
-                            run["CFL"] = float(value)
+                            cfl = float(value)
+                            if cfl_power is not None:
+                                left, right = suite["domain"]
+                                dx = (right - left) / n
+                                cfl *= dx**cfl_power
+                            run["CFL"] = cfl
                             directory = base / f"n{n}_cfl{run['CFL']}"
                         else:
                             run["CFL_from"] = source
@@ -182,6 +239,31 @@ def plan_series(name, spec, suite, selected_series):
     return runs
 
 
+def prepare_conservation(directory, suite):
+
+    mesh = Mesh1d(*suite["domain"], 100)
+    mesh.write(directory)
+    nodes = mesh.nodes
+    layout = suite.get("initial_state_layout", "cells")
+    points = initial_state_points(nodes, layout)
+    phase = 2 * np.pi * (points - nodes[0]) / (nodes[-1] - nodes[0])
+
+    state = np.column_stack((1 + 0.2 * np.sin(phase),
+                             0.5 + 0.1 * np.cos(phase),
+                             1 + 0.1 * np.sin(phase)))
+
+    save_csv(directory / "initial_state.csv", state, ("rho", "u", "P"))
+
+    case = {"boundary": "periodic", "gamma": read_json(TORO)["gamma"], "time": 0.1}
+
+    run = {"scheme": "godunov", "CFL": 0.4, "riemann_solver": "exact", "riemann_params": [1e-8, 100]}
+
+    config = solver_config(directory, directory, case, suite, run)
+    write_json(directory / "config.json", config)
+
+    return Calculation.from_config(directory, config)
+
+
 def prepare_riemann(root, folder, checks, cases, suite, bin_dir):
     prepared = []
     for check in checks:
@@ -190,24 +272,16 @@ def prepare_riemann(root, folder, checks, cases, suite, bin_dir):
         if not program.is_file():
             raise FileNotFoundError(f"Программа не собрана: {program}")
 
-        if "case" in check:
-            directory = folder
-            case = cases[check["case"]]
-            mesh = Mesh1d(*suite["domain"], 100)
-            mesh.write(directory)
-            states = {}
-            for side in ("left", "right"):
-                states[side] = dict(zip(PROFILE_FIELDS[:3], case[side]))
-            task = RiemannProblem(
-                mesh=directory / "mesh.csv",
-                states=states,
-                time={"t_end": case["time"], "N": 3},
-                modules={"eos_params": {"gamma": case["gamma"]}},
-            )
-            item["calculation"] = Calculation(directory, task)
+        if check.get("conservation"):
+            directory = folder / "conservation"
+            item["calculation"] = prepare_conservation(directory, suite)
         else:
-            directory = folder / program.name
-            directory.mkdir()
+            directory = folder / check["case"]
+            case = cases[check["case"]]
+            mesh = Mesh1d(0, 1, 100)
+            mesh.write(directory)
+            x0 = case.get("discontinuity", suite["discontinuity"])
+            item["calculation"] = riemann_calculation(directory, directory / "mesh.csv", case, x0)
 
         relative_directory = directory.relative_to(root)
         item["directory"] = relative_directory.as_posix()
@@ -260,8 +334,7 @@ def prepare(config, root, bin_dir, names):
             directory = root / run["directory"]
             directory.mkdir(parents=True)
             inputs_folder = (root / run["reference"]).parent
-            settings = solver_config(directory, inputs_folder, cases[run["test"]], suite,
-                                     run["scheme"], run.get("CFL"))
+            settings = solver_config(directory, inputs_folder, cases[run["test"]], suite, run)
             write_json(directory / "config.json", settings)
             run["config"] = settings
 

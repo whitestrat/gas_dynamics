@@ -37,8 +37,7 @@ def run(numbers=(), bin_dir=DEFAULT_BIN, output=RESULTS, config=DEFAULT_CONFIG,
         print(f"Прогон тестов: {root}")
 
         root.mkdir(parents=True)
-        if calculate_only:
-            shutil.copyfile(config, root / "suite.json")
+        shutil.copyfile(config, root / "suite.json")
         plans = prepare(config, root, bin_dir, selection)
         plots, summary, failed = execute(root, plans, bin_dir, output, calculate_only=calculate_only)
 

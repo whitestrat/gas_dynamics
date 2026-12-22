@@ -15,6 +15,22 @@ def default_pressure(x):
     return 1.0
 
 
+def initial_state_points(nodes, layout):
+    centers = (nodes[:-1] + nodes[1:]) / 2
+    if layout == "cells":
+        return centers
+    if layout != "points":
+        raise ValueError(f"Неизвестный формат начальных данных: {layout}")
+
+    shift = np.sqrt(3 / 5) * np.diff(nodes) / 2
+    points = np.empty(4 * len(centers) + 1)
+    points[::4] = nodes
+    points[1::4] = centers - shift
+    points[2::4] = centers
+    points[3::4] = centers + shift
+    return points
+
+
 class gd1d:
     """Класс задания параметров одномерной задачи газодинамики"""
     type = "gd1d"
@@ -26,6 +42,7 @@ class gd1d:
         boundary=None,
         time=None,
         modules=None,
+        initial_state_layout="cells",
     ):
         if boundary is None:
             boundary = {
@@ -47,6 +64,7 @@ class gd1d:
         self.mesh = str(mesh_path.resolve())
         self.initial_state = None if initial_state is None else list(initial_state)
         self.initial_state_path = None
+        self.initial_state_layout = initial_state_layout
         self.boundary = boundary
         self.time = time
         self.modules = modules
@@ -60,6 +78,7 @@ class gd1d:
             boundary=boundary,
             time=config["time"],
             modules=config["modules"],
+            initial_state_layout=config.get("initial_state_layout", "cells"),
         )
         task.initial_state_path = config["initial_state"]
         return task
@@ -73,6 +92,7 @@ class gd1d:
         return {
             "mesh": self.mesh,
             "initial_state": self.initial_state_path,
+            "initial_state_layout": self.initial_state_layout,
             "boundary": self.boundary,
             "time": self.time,
             "modules": modules,
@@ -85,12 +105,12 @@ class gd1d:
         folder = Path(path).resolve()
         initial_state_path = folder / "initial_state.csv"
         nodes = np.loadtxt(self.mesh, delimiter=",", skiprows=1, usecols=0, ndmin=1)
-        centers = (nodes[1:] + nodes[:-1]) / 2
+        points = initial_state_points(nodes, self.initial_state_layout)
 
         values = []
         for quantity in self.initial_state:
             # Постоянная функция может вернуть одно число на всю сетку.
-            values.append(np.broadcast_to(quantity(centers), centers.shape))
+            values.append(np.broadcast_to(quantity(points), points.shape))
         state = np.column_stack(values)
 
         np.savetxt(initial_state_path, state, header="rho,u,P", comments="", delimiter=",")

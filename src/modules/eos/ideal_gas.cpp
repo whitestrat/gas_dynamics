@@ -23,6 +23,8 @@ class IdealGas : public EOS {
     double gamma_;
 
 public:
+    double gamma() const override { return gamma_; }
+
     // Проверка корректности входных параметров
     IdealGas(const double* params, std::size_t n) {
         if (!params || n < 1) throw std::invalid_argument("IdealGas: empty params");

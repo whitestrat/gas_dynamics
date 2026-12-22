@@ -19,6 +19,7 @@ struct GuessInput {
 class EOS {
 public:
     virtual ~EOS() = default;
+    virtual double gamma() const = 0;
 
     // Функции состояния
     virtual int internal_energy (W w, double* result) const = 0;

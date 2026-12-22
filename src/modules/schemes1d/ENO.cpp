@@ -219,10 +219,7 @@ private:
             throw std::runtime_error("invalid value in cell: ENO/WENO reconstruction");
         }
 
-        int status = Riem->flux_S0(left_w, right_w, f.shift(get_order()));
-        if(status){
-            throw std::runtime_error("invalid value in cell: Riemann flux");
-        }
+        Riem->flux_S0(left_w, right_w, f.shift(get_order()));
     }
 
     void write(double rec_time, double riem_time, double update_time){

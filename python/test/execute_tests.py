@@ -1,14 +1,13 @@
 import csv
 import math
 import platform
-import subprocess
 from pathlib import Path
 from time import perf_counter
 
 import numpy as np
 
 from calculation import Calculation
-from prepare_tests import PROFILE_FIELDS, write_json
+from prepare_tests import write_json
 
 TABLE_COLUMNS = (
     "scheme", "flux", "test", "N", "CFL", "t_end", "L1", "Linf", "cpu_s", "steps", "TV_growth",
@@ -19,11 +18,6 @@ TABLE_COLUMNS = (
 
 # Названия задач в сводной таблице.
 TEST_NAMES = {
-    "toro_1": "sod",
-    "toro_2": "toro2",
-    "toro_3": "toro3",
-    "toro_4": "toro4_legacy",
-    "toro_5": "toro5_legacy",
     "entropy_wave": "smooth",
 }
 
@@ -113,7 +107,7 @@ def run_case(root, bin_dir, run, limits, measure_time):
             write_json(directory / "config.json", config)
 
         calc = Calculation.from_config(directory, config)
-        row["flux"] = calc.task.modules["riemann_solver"]
+        row["flux"] = calc.task.modules.get("riemann_solver", "none")
         row["t_end"] = calc.task.time["t_end"]
 
         start = perf_counter() if measure_time else None
@@ -134,13 +128,15 @@ def run_case(root, bin_dir, run, limits, measure_time):
             return row
 
         constants = directory / "c.csv"
-        if row["status"] == "ok" or constants.is_file():
+        if constants.is_file():
             values = calc.read_csv(constants)[0]
             row["cpu_s"] = float(values["cpu_s"])
             row["steps"] = int(values["steps"])
 
         if row["status"] == "ok":
             row.update(compare_profile(calc, row["N"], root / run["reference"]))
+            if measure_time and "cpu_s" not in row:
+                raise ValueError(f"{directory}: для замера нужен cpu_s в c.csv")
 
     except (OSError, ValueError, KeyError, IndexError, RuntimeError) as error:
         row.update(status="error", message=str(error))
@@ -148,41 +144,70 @@ def run_case(root, bin_dir, run, limits, measure_time):
     return row
 
 
-def check_riemann_output(calc, expected):
-    constants = {}
-    for name, value in expected.items():
-        values = calc.load(name)
-        if len(values) != 1:
-            raise ValueError("В c.csv должна быть одна строка")
-        actual = float(values[0])
-        constants[name] = actual
-        if not math.isclose(actual, value, rel_tol=1e-8, abs_tol=1e-12):
-            raise ValueError(f"{name}: получено {actual}, ожидается {value}")
-
-    mesh = calc.read_csv(calc.task.mesh)["x"]
-    if not np.array_equal(calc.load("x"), mesh):
-        raise ValueError("Координаты в f_x.csv отличаются от входной сетки")
-
-    time = calc.task.time
-    layers = calc.layer_paths()
-    if len(layers) != time["N"]:
-        raise ValueError("Неверное число слоёв в f_xt")
+def check_riemann_output(calc, check):
     times = calc.load("t")
-    if len(times) != time["N"] or not np.allclose(
-        times, np.linspace(0.0, time["t_end"], time["N"]), rtol=1e-12, atol=1e-14
-    ):
-        raise ValueError("В f_t.csv неверные времена слоёв")
+    if len(times) != 1 or not math.isclose(times[0], calc.task.time["t_end"], rel_tol=1e-12):
+        raise ValueError("Ожидается один слой в момент t_end")
 
-    for path in layers:
-        layer = calc.read_csv(path)
-        fields = np.column_stack([layer[name] for name in PROFILE_FIELDS[:3]])
-        finite = np.isfinite(fields)
-        if len(layer) != len(mesh) or not finite.all():
-            raise ValueError(f"Некорректный профиль в {path.name}")
-        if np.any(layer["density"] <= 0) or np.any(layer["pressure"] <= 0):
-            raise ValueError(f"Неположительная плотность или давление в {path.name}")
+    nodes = calc.read_csv(calc.task.mesh)["x"]
+    centers = (nodes[:-1] + nodes[1:]) / 2
+    x, rho, u, p, _ = read_profile(calc)
+    if not np.array_equal(x, centers):
+        raise ValueError("В f_x.csv ожидаются центры ячеек")
+    if not np.isfinite([rho, u, p]).all() or len(calc.layer_paths()) != 1:
+        raise ValueError("Некорректный конечный профиль")
 
-    return constants
+    if "samples" in check:
+        # В каждой строке заданы индекс ячейки от нуля и значения rho, u, p в её центре.
+        for i, density, velocity, pressure in check["samples"]:
+            for name, actual, expected in zip(("rho", "u", "p"),
+                                             (rho[i], u[i], p[i]),
+                                             (density, velocity, pressure)):
+                if not math.isclose(actual, expected, rel_tol=1e-8, abs_tol=1e-10):
+                    raise ValueError(f"{name}, ячейка {i}, x={x[i]:g}: получено {actual}, ожидается {expected}")
+        return {}
+
+    # Точка Сода между хвостом разрежения и контактным разрывом.
+    i = np.argmin(np.abs(x - check["sample_x"]))
+    values = {"p_star": float(p[i]), "u_star": float(u[i])}
+    for name, expected in check["expected"].items():
+        if not math.isclose(values[name], expected, rel_tol=1e-8, abs_tol=1e-12):
+            raise ValueError(f"{name}: получено {values[name]}, ожидается {expected}")
+    return values
+
+
+def conserved_totals(rho, u, p, widths, gamma):
+    momentum = rho * u
+    energy = p / (gamma - 1) + momentum * u / 2
+    return np.array([np.sum(rho * widths), np.sum(momentum * widths),
+                     np.sum(energy * widths)])
+
+
+# CHECK: TEST_CONSERVATION
+def check_conservation(calc):
+    time = calc.load("t")
+    if len(time) == 0 or not math.isclose(time[-1], calc.task.time["t_end"], rel_tol=1e-12):
+        raise ValueError("Расчёт не дошёл до t_end")
+
+    initial = calc.read_csv(calc.task.initial_state_path)
+    nodes = calc.read_csv(calc.task.mesh)["x"]
+    widths = np.diff(nodes)
+    gamma = calc.task.modules["eos_params"]["gamma"]
+    if calc.task.initial_state_layout == "points":
+        before = np.zeros(3)
+        for offset, weight in enumerate((5, 8, 5), start=1):
+            values = initial[offset::4]
+            totals = conserved_totals(values["rho"], values["u"], values["P"], widths, gamma)
+            before += weight / 18 * totals
+    else:
+        before = conserved_totals(initial["rho"], initial["u"], initial["P"], widths, gamma)
+
+    _, rho, u, p, _ = read_profile(calc)
+    after = conserved_totals(rho, u, p, widths, gamma)
+
+    for name, old, new in zip(("масса", "импульс", "полная энергия"), before, after):
+        if not math.isclose(new, old, rel_tol=1e-11, abs_tol=1e-13):
+            raise ValueError(f"{name}: до расчёта {old:.16g}, после {new:.16g}")
 
 
 def run_check(root, bin_dir, check):
@@ -196,13 +221,12 @@ def run_check(root, bin_dir, check):
         "directory": check["directory"],
     }
 
+    if check.get("conservation"):
+        row["test"] = "conservation"
+
     try:
-        calc = check.get("calculation")
-        if calc is None:
-            process = subprocess.run([str(program)], capture_output=True, text=True,
-                                     errors="replace")
-        else:
-            process = calc.run(bin_dir, check=False, capture_output=True)
+        calc = check["calculation"]
+        process = calc.run(bin_dir, check=False, capture_output=True)
 
         save_log(process, folder)
         if process.returncode:
@@ -210,9 +234,11 @@ def run_check(root, bin_dir, check):
             row.update(status="failed", message=message)
             return row
 
-        if calc is not None:
-            row["t_end"] = calc.task.time["t_end"]
-            row.update(check_riemann_output(calc, check["expected"]))
+        row["t_end"] = calc.task.time["t_end"]
+        if check.get("conservation"):
+            check_conservation(calc)
+        else:
+            row.update(check_riemann_output(calc, check))
     except (OSError, ValueError, KeyError, IndexError, RuntimeError) as error:
         row.update(status="failed", message=str(error))
 
@@ -294,7 +320,7 @@ def table_row(row, series, prefix):
 
 def write_result_table(path, rows):
     with path.open("w", encoding="utf-8", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=TABLE_COLUMNS)
+        writer = csv.DictWriter(file, fieldnames=TABLE_COLUMNS, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
@@ -316,7 +342,7 @@ def machine_description(bin_dir):
         if cache.is_file():
             text = cache.read_text(encoding="utf-8")
             for line in text.splitlines():
-                if line.startswith(("CMAKE_BUILD_TYPE:", "CMAKE_CXX_COMPILER:", "CMAKE_CXX_FLAGS:")):
+                if line.startswith(("CMAKE_BUILD_TYPE:", "CMAKE_CXX_COMPILER:", "CMAKE_CXX_FLAGS_RELEASE:")):
                     key, value = line.split("=", 1)
                     lines.append(f"{key.split(':')[0]} = {value}")
             break
@@ -383,10 +409,13 @@ def execute(root, plans, bin_dir, output, *, calculate_only=False):
                 table_rows.extend(row for row in records if row["status"] != "skipped")
                 write_result_table(output / "table.csv", table_rows)
         if kind == "timing":
-            path = root / "machine.txt" if calculate_only else output / "compare" / "machine.txt"
-            path.parent.mkdir(parents=True, exist_ok=True)
             description = machine_description(bin_dir)
+            path = root / "machine.txt"
             path.write_text(description, encoding="utf-8")
+            if not calculate_only:
+                path = output / "compare" / "machine.txt"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(description, encoding="utf-8")
 
         if any(row["status"] in ("failed", "error") for row in rows):
             failed = True

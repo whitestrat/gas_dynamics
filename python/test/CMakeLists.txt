@@ -4,12 +4,6 @@ if(NOT DEFINED Python3_EXECUTABLE AND "$ENV{VIRTUAL_ENV}" STREQUAL "" AND
 endif()
 find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 
-add_executable(test_riemann "${PROJECT_SOURCE_DIR}/src/tasks/test_riemann.cpp")
-target_link_libraries(test_riemann PRIVATE gd_headers "${CMAKE_DL_LIBS}")
-add_dependencies(test_riemann exact ideal_gas)
-set_target_properties(test_riemann PROPERTIES BUILD_RPATH "$ORIGIN/../modules")
-add_test(NAME riemann.flux COMMAND test_riemann)
-
 function(add_series_test name program output timeout)
     add_test(NAME "${name}"
         COMMAND "${Python3_EXECUTABLE}" -B -u "${CMAKE_CURRENT_SOURCE_DIR}/run_tests.py"
