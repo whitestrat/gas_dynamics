@@ -1,0 +1,36 @@
+\documentclass[14pt,a4paper]{extarticle}
+\usepackage{fontspec}
+\setmainfont[Path=/mnt/c/Windows/Fonts/,UprightFont=times.ttf,BoldFont=timesbd.ttf,ItalicFont=timesi.ttf,BoldItalicFont=timesbi.ttf]{Times New Roman}
+\usepackage{amsmath,graphicx,geometry}
+\geometry{margin=2.2cm}
+\begin{document}
+
+\begin{center}
+\textbf{Отчёт. Схема Мак-Кормака}
+\end{center}
+\section*{Метод}
+Применяются предиктор и корректор с противоположными разностями (23.11). Искусственная вязкость регулируется датчиком давления и коэффициентом $\kappa$ (23.17--23.18).
+\section*{Результаты}
+Погрешность $L_1$ по плотности для задач Сода и Торо. Сборка Release, один поток.
+\begin{center}\begin{tabular}{lrrr}
+Задача & $N$ & $C$ & $L_1$ \\ \hline
+sod & 200 & 0.8 & 0.0047706 \\
+toro1 & 100 & 0.4 & 0.011743 \\
+toro1 & 200 & 0.4 & 0.006912 \\
+toro3 & 100 & 0.4 & 0.2225 \\
+toro3 & 200 & 0.4 & 0.15451 \\
+toro4 & 100 & 0.4 & 0.87958 \\
+toro4 & 200 & 0.4 & 0.5005 \\
+toro5 & 100 & 0.4 & 0.19747 \\
+toro5 & 200 & 0.4 & 0.12621 \\
+toro2 & 100 & 0.05 & 0.023407 \\
+toro2 & 200 & 0.05 & 0.012399 \\
+\end{tabular}\end{center}
+\begin{center}\includegraphics[width=0.9\textwidth]{../results/convergence/smooth/error.png}\end{center}
+Рисунок 1. Зависимость погрешности от числа ячеек на гладкой волне.
+\section*{Вывод}
+Получены значения погрешности и профили для рассчитанных задач. При увеличении числа ячеек погрешность в приведённых расчётах уменьшается.
+\section*{Недостающие результаты}
+Отсутствуют расчёты уравнения Хопфа и линейного переноса методом Мак-Кормака, серия на Соде без вязкости и сравнение разных $\kappa$.
+Сведения о вкладе участников необходимо заполнить участникам группы.
+\end{document}

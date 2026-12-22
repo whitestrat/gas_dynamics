@@ -252,7 +252,7 @@ def select_cfl_values(spec, group, scheme, n, selected_series):
 
     return [DEFAULT_CFL.get(scheme, 1.0)], None
 
-
+# CHECK: RUN_SERIES
 def plan_series(name, spec, suite, selected_series):
     default_flux = suite.get("riemann_solver", "exact")
     default_params = suite.get("riemann_params", [])

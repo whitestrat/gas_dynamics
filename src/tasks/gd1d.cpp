@@ -71,6 +71,7 @@ int main(int argc, const char* argv[]){
     std::unordered_map<std::string, std::string> solver_options;
     std::string eos_name;
     vec eos_params;
+    // CHECK: INPUT_PARSE
     try{
         if(TASK_TYPE != config["type"]){
             std::cerr << "wrong task type" << std::endl;

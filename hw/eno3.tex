@@ -1,0 +1,36 @@
+\documentclass[14pt,a4paper]{extarticle}
+\usepackage{fontspec}
+\setmainfont[Path=/mnt/c/Windows/Fonts/,UprightFont=times.ttf,BoldFont=timesbd.ttf,ItalicFont=timesi.ttf,BoldItalicFont=timesbi.ttf]{Times New Roman}
+\usepackage{amsmath,graphicx,geometry}
+\geometry{margin=2.2cm}
+\begin{document}
+
+\begin{center}
+\textbf{Отчёт. ENO-3}
+\end{center}
+\section*{Метод}
+Реконструкция выбирает один из трёх шаблонов по разделённым разностям (§21.3, §21.10). Используются характеристические переменные, поток HLLC и трёхстадийная схема Рунге--Кутты (21.10).
+\section*{Результаты}
+Погрешность $L_1$ по плотности для задач Сода и Торо. Сборка Release, один поток.
+\begin{center}\begin{tabular}{lrrr}
+Задача & $N$ & $C$ & $L_1$ \\ \hline
+sod & 200 & 0.4 & 0.0031036 \\
+toro1 & 100 & 0.4 & 0.0063441 \\
+toro1 & 200 & 0.4 & 0.0035236 \\
+toro3 & 100 & 0.4 & 0.12482 \\
+toro3 & 200 & 0.4 & 0.077691 \\
+toro4 & 100 & 0.4 & 0.41651 \\
+toro4 & 200 & 0.4 & 0.25844 \\
+toro5 & 100 & 0.4 & 0.034874 \\
+toro5 & 200 & 0.4 & 0.030889 \\
+toro2 & 100 & 0.4 & 0.014887 \\
+toro2 & 200 & 0.4 & 0.0079169 \\
+\end{tabular}\end{center}
+\begin{center}\includegraphics[width=0.9\textwidth]{../results/convergence/smooth/error.png}\end{center}
+Рисунок 1. Зависимость погрешности от числа ячеек на гладкой волне.
+\section*{Вывод}
+Получены значения погрешности и профили для рассчитанных задач. При увеличении числа ячеек погрешность в приведённых расчётах уменьшается.
+\section*{Недостающие результаты}
+Отсутствуют полосы выбранных шаблонов и сравнение характеристической и консервативной реконструкций на Торо 3 и 4. Доли времени реконструкции, решателя и перехода к характеристическим переменным не определены.
+Сведения о вкладе участников необходимо заполнить участникам группы.
+\end{document}
