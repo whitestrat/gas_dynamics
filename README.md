@@ -71,12 +71,20 @@ cmake --preset debug && cmake --build --preset debug --parallel
 
 В `initial_state.csv` на ячейку записываются левая грань, левая точка Гаусса, центр, правая точка Гаусса и правая грань. Общие грани записываются один раз, всего `4*N+1` строк. Мак-Кормак берёт значение в центре. Остальные схемы вычисляют средние консервативные величины по трём внутренним точкам.
 
-Класс `Transfer` из `python/transfer.py` записывает одну колонку `u`,
-по одной строке на ячейку.
-
 `RiemannProblem` запускает `riemann_problem`. В конфиге указываются `left`
 и `right`, координата разрыва `discontinuity` и конечное время `time.t_end`.
 Программа записывает один слой в центрах ячеек.
+
+### Перенос и схема «крест»
+
+```bash
+./build/release/bin/transfer /путь/к/config.json
+./build/release/bin/cross_test /путь/к/config.json
+```
+
+Для переноса задайте `"type": "transfer"`, положительную `transfer_velocity`, равномерную сетку и CSV начальных данных с колонкой `u`, одной строкой на ячейку. Класс `Transfer` в Python подготавливает такой файл. Имена модулей: `ugoloc`, `lax_friedrichs`, `lax_wendroff`, `beam_warming`, `tvd`. Для `tvd` укажите `solver.options.limiter`: `minmod`, `vanLeer`, `superbee` или `MC`.
+
+Для «креста» задайте `"type": "cross_test"`, узловую сетку `mesh` (CSV или объект с `x_min`, `x_max`, `N`), координату разрыва `discontinuity` и `states.left`, `states.right` с полями `density`, `velocity`, `pressure`. В `modules` укажите `solver.name = "cross"`, `eos = "ideal_gas"`, `eos_params.gamma` и `solver.options.energy`: `nondivergent`, `divergent` или `weighted`. В `viscosity.type` доступны `nothing`, `linear`, `quadratic` и `total`. Пути для «креста» отсчитываются от каталога конфига.
 
 ## Запуск тестов
 
@@ -100,6 +108,8 @@ python python/test/run_tests.py 1 2 3
 4. Сходимость на Соде и гладкой волне. Графики и средний порядок на Соде находятся в `results/convergence/`.
 5. Сравнение времени цикла без вывода (`cpu_s`) при заданной погрешности. Графики и характеристики машины находятся в `results/compare/`.
 6. Сравнение пяти решателей Римана на Соде и Торо 1–5 при N=100.
+7. Линейный перенос. Сходимость на синусоиде, перенос составного профиля за пять периодов и изменение полной вариации. Графики в `results/linear/`.
+8. Схема «крест». Сод и Торо 3 с четырьмя режимами вязкости и тремя формами уравнения энергии. Графики в `results/cross/`.
 
 ### Запуск через Slurm
 

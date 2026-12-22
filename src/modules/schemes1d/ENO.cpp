@@ -143,8 +143,6 @@ public:
        
         //Запускаем Рунге-Кутту
 
-        auto t0 = tm->now();
-        
         //Первый шаг
         //граничные условия
         bc_left->fill_left(mesh, q, order);

@@ -123,6 +123,33 @@
       "riemann_solvers": {"exact": [1e-6, 100], "roe": [], "osher": [1], "hll": [], "hllc": []},
       "runs": [{"tests": ["sod", "toro1", "toro2", "toro3", "toro4", "toro5"], "N": [100], "CFL": [0.45]}]
     },
+    "part7": {
+      "kind": "transfer",
+      "solver_options": {
+        "tvd_minmod": {"limiter": "minmod"}, "tvd_vanleer": {"limiter": "vanLeer"},
+        "tvd_superbee": {"limiter": "superbee"}, "tvd_mc": {"limiter": "MC"}
+      },
+      "runs": [
+        {"tests": ["lin_sine"], "solvers": ["upwind", "lax_friedrichs", "lax_wendroff", "beam_warming"],
+         "N": [20, 40, 80, 160, 320], "CFL": [0.5]},
+        {"tests": ["adv_step"], "solvers": ["upwind", "lax_friedrichs", "lax_wendroff", "beam_warming",
+                                             "tvd_minmod", "tvd_vanleer", "tvd_superbee", "tvd_mc"],
+         "N": [100, 400], "CFL": [0.5]}
+      ]
+    },
+    "part8": {
+      "kind": "cross",
+      "solvers": ["cross_q0", "cross_q1", "cross_q2", "cross_q12"],
+      "solver_options": {
+        "cross_q0": {"viscosity": "nothing"}, "cross_q1": {"viscosity": "linear"},
+        "cross_q2": {"viscosity": "quadratic"}, "cross_q12": {"viscosity": "total"}
+      },
+      "runs": [
+        {"tests": ["sod", "toro3"], "N": [200], "CFL": [0.4], "energy_form": "nondivergent"},
+        {"tests": ["sod", "toro3"], "N": [200], "CFL": [0.4], "energy_form": "divergent"},
+        {"tests": ["sod", "toro3"], "N": [200], "CFL": [0.4], "energy_form": "weighted"}
+      ]
+    },
     "riemann": {
       "kind": "checks",
       "checks": [

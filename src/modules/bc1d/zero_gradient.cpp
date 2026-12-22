@@ -4,7 +4,17 @@
 
 class ZeroGradient : public BC1d{
 public:    
-    void init(const vec& params) override{}
+    void init(const vec&) override{}
+    void fill_left(vec& u, size_t order) const override {
+        for(size_t i = 0; i < order; i++){
+            u[order-1-i] = u[order];
+        }
+    }
+    void fill_right(vec& u, size_t order) const override {
+        for(size_t i = 0; i < order; i++){
+            u[u.size()-order+i] = u[u.size()-order-1];
+        }
+    }
     void fill_left(Mesh mesh, W w, size_t order) const override {
         double delta_x = mesh.x[order+1] - mesh.x[order];
         for(int i = order-1; i >= 0; i--){

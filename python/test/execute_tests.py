@@ -13,7 +13,7 @@ TABLE_COLUMNS = (
     "scheme", "flux", "test", "N", "CFL", "t_end", "L1", "Linf", "cpu_s", "steps", "TV_growth",
     "series", "case", "status", "directory", "reference", "message", "p_star", "u_star",
     "epsilon", "tv_exact", "tv_plus", "CFLmax", "p_N", "max_error_u", "max_error_p",
-    "wall_seconds",
+    "wall_seconds", "energy_form", "energy_balance",
 )
 
 # Названия задач в сводной таблице.
@@ -68,6 +68,55 @@ def compare_profile(calc, n, reference):
     }
 
 
+def errors(error, widths):
+    return {"L1": float(np.sum(error * widths)), "Linf": float(np.max(error))}
+
+
+def compare_transport(calc, reference, test):
+    nodes = calc.read_csv(calc.task.mesh)["x"]
+    widths = np.diff(nodes)
+    error = np.abs(calc.load_layer()["u"] - calc.read_csv(reference)["u"])
+
+    if not np.all(np.isfinite(error)):
+        raise ValueError(f"{calc.path}: неконечное решение")
+    if test == "lin_sine":
+        return errors(error, widths)
+
+    # Ступенька и профиль sin² занимают разные части области.
+    step = (nodes[:-1] + nodes[1:]) / 2 < 0.4
+    return dict(errors(error[step], widths[step]), sin2=errors(error[~step], widths[~step]))
+
+
+def remap_cross(calc):
+    layer = calc.load_layer()
+    mesh = calc.read_csv(calc.task.mesh)["x"]
+    nodes = np.r_[layer["x_left"], layer["x_right"][-1]]
+    widths = np.diff(nodes)
+
+    if np.any(widths <= 0):
+        raise ValueError(f"{calc.path}: узлы движущейся сетки пересеклись")
+
+    # Интеграл переносится с движущейся сетки на исходную.
+    values = {}
+    for field in ("density", "velocity", "pressure"):
+        u = layer[field]
+        integral = np.r_[0.0, np.cumsum(u * widths)]
+        mapped = np.interp(mesh, nodes, integral)
+
+        # За пределами движущейся сетки берём крайнее значение.
+        mapped += u[0] * np.minimum(0, mesh - nodes[0])
+        mapped += u[-1] * np.maximum(0, mesh - nodes[-1])
+        values[field] = np.diff(mapped) / np.diff(mesh)
+    return mesh, values
+
+
+def compare_cross(calc, reference):
+    mesh, state = remap_cross(calc)
+    exact = calc.read_csv(reference)
+    error = np.abs(state["density"] - exact["density"])
+    return dict(errors(error, np.diff(mesh)), energy_balance=float(calc.load("energy_balance")[-1]))
+
+
 def save_log(process, directory):
     log = process.stdout + process.stderr
     if process.returncode:
@@ -109,6 +158,8 @@ def run_case(root, bin_dir, run, limits, measure_time):
         calc = Calculation.from_config(directory, config)
         row["flux"] = calc.task.modules.get("riemann_solver", "none")
         row["t_end"] = calc.task.time["t_end"]
+        if "energy_form" in run:
+            row["energy_form"] = run["energy_form"]
 
         start = perf_counter() if measure_time else None
         process = calc.run(bin_dir, check=False, capture_output=True)
@@ -132,9 +183,20 @@ def run_case(root, bin_dir, run, limits, measure_time):
             values = calc.read_csv(constants)[0]
             row["cpu_s"] = float(values["cpu_s"])
             row["steps"] = int(values["steps"])
+            if "TV_growth" in values.dtype.names:
+                row["TV_growth"] = float(values["TV_growth"])
 
         if row["status"] == "ok":
-            row.update(compare_profile(calc, row["N"], root / run["reference"]))
+            reference = root / run["reference"]
+            if calc.task.type in ("transfer", "cross_test"):
+                if not math.isclose(calc.load("t")[-1], row["t_end"], rel_tol=1e-12):
+                    raise ValueError(f"{directory}: расчёт не дошёл до t_end")
+            if calc.task.type == "transfer":
+                row.update(compare_transport(calc, reference, row["test"]))
+            elif calc.task.type == "cross_test":
+                row.update(compare_cross(calc, reference))
+            else:
+                row.update(compare_profile(calc, row["N"], reference))
             if measure_time and "cpu_s" not in row:
                 raise ValueError(f"{directory}: для замера нужен cpu_s в c.csv")
 
@@ -390,19 +452,26 @@ def execute(root, plans, bin_dir, output, *, calculate_only=False):
                 rows.append(run_check(root, bin_dir, check))
         else:
             for run in plan["runs"]:
-                rows.append(run_case(root, bin_dir, run, limits, measure_time=kind == "timing"))
+                row = run_case(root, bin_dir, run, limits, measure_time=kind == "timing")
+
+                # Две области одного профиля записываются отдельными строками.
+                sin2 = row.pop("sin2", None)
+                rows.append(row)
+                if sin2 is not None:
+                    rows.append(dict(row, **sin2, test="adv_sin2"))
 
         if kind == "cfl":
             limits[name] = summarize_cfl(rows, settings)
         elif kind == "convergence":
             add_orders(rows)
 
+        counted = [row for row in rows if row["test"] != "adv_sin2"]
         records = [table_row(row, name, prefix) for row in rows]
         write_result_table(root / name / "summary.csv", records)
         if kind == "checks":
             checks.extend(rows)
         else:
-            calculations.extend(rows)
+            calculations.extend(counted)
             if rows:
                 plots.append((settings, rows, limits.get(name)))
             if not calculate_only:
@@ -419,7 +488,7 @@ def execute(root, plans, bin_dir, output, *, calculate_only=False):
 
         if any(row["status"] in ("failed", "error") for row in rows):
             failed = True
-        print(f"{title} завершена — {run_summary(rows)}.")
+        print(f"{title} завершена — {run_summary(counted)}.")
 
     summary = []
     for label, rows in (("расчёты", calculations), ("проверки", checks)):

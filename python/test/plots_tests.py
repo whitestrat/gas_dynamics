@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from calculation import Calculation
-from execute_tests import curve_cfl, read_profile
+from execute_tests import curve_cfl, read_profile, remap_cross
 from prepare_tests import PROFILE_FIELDS, SMOOTH_CASES
 
 FIELD_LABELS = ("Плотность", "Скорость", "Давление", "Удельная внутренняя энергия")
@@ -24,7 +24,7 @@ def label(row):
 
     if row["variable_cfl"]:
         cfl = "переменный CFL"
-        
+
     return f"{scheme}, {cfl}"
 
 
@@ -32,11 +32,11 @@ def grouped(rows, *keys):
     groups = {}
     for row in rows:
         key = tuple(row[name] for name in keys)
-        
+
         if key not in groups:
             groups[key] = []
         groups[key].append(row)
-        
+
     return groups
 
 
@@ -155,7 +155,7 @@ def plot_cfl(root, output, rows, settings, limits):
         plot_profile(data, 0, output / test / f"cfl_n{n}_error.png", f"N={n}", error=True)
 
 
-def plot_error(rows, x_key, error_key, path, xlabel):
+def plot_error(rows, x_key, error_key, path, xlabel, ylabel=None):
     fig, ax = plt.subplots()
     first_point = None
     last_x = 0
@@ -197,7 +197,7 @@ def plot_error(rows, x_key, error_key, path, xlabel):
         for order in orders:
             ax.loglog(n, first_error * (n / first_n)**(-order), "--", label=f"Наклон −{order}")
 
-    ax.set(xlabel=xlabel, ylabel="Ошибка по плотности" if x_key == "N" else "Ошибка по плотности L1")
+    ax.set(xlabel=xlabel, ylabel=ylabel or ("Ошибка по плотности" if x_key == "N" else "Ошибка по плотности L1"))
     ax.legend()
     save_figure(fig, path)
 
@@ -216,6 +216,41 @@ def write_sod_orders(rows, folder):
                 writer.writerow((*key, first, last, order))
 
 
+def plot_transport(root, output, rows):
+    sine = [row for row in rows if row["test"] == "lin_sine"]
+    if sine:
+        plot_error(sine, "N", "L1", output / "error.png", "Число ячеек N", ylabel="Ошибка L1 по u")
+
+    profiles = [row for row in rows if row["test"] == "adv_step"]
+    for (n,), group in grouped(profiles, "N").items():
+        fig, ax = plt.subplots()
+        for row in group:
+            calc = Calculation.open(root / row["directory"])
+            x = calc.load("x")
+            ax.plot(x, calc.load_layer()["u"], label=row["scheme"])
+
+        exact = Calculation.read_csv(root / group[0]["reference"])
+        ax.plot(x, exact["u"], color="black", label="Точное решение")
+        ax.set(xlabel="x", ylabel="u", title=f"t=5, N={n}")
+        ax.legend()
+        save_figure(fig, output / f"profile_n{n}.png")
+
+
+def plot_cross(root, output, rows):
+    for (test, energy), group in grouped(rows, "test", "energy_form").items():
+        data = []
+        for row in group:
+            calc = Calculation.open(root / row["directory"])
+            mesh, state = remap_cross(calc)
+            centers = (mesh[:-1] + mesh[1:]) / 2
+            values = np.column_stack((centers, state["density"], state["velocity"], state["pressure"]))
+            exact = calc.read_csv(root / row["reference"])
+            data.append((values, exact, row["scheme"]))
+
+        for i, field in enumerate(PROFILE_FIELDS[:3]):
+            plot_profile(data, i, output / test / f"{energy}_{field}.png", energy)
+
+
 def plot(root, output, plots):
     for settings, rows, limits in plots:
         kind = settings["kind"]
@@ -225,7 +260,11 @@ def plot(root, output, plots):
 
         successful = [row for row in rows if row["status"] == "ok"]
 
-        if kind in ("profiles", "riemann_compare"):
+        if kind == "transfer":
+            plot_transport(root, output / "linear", successful)
+        elif kind == "cross":
+            plot_cross(root, output / "cross", successful)
+        elif kind in ("profiles", "riemann_compare"):
             groups = grouped(successful, "test", "N")
             for (test, n), group in groups.items():
                 compare_flux = kind == "riemann_compare"

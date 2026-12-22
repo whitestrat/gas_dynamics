@@ -14,6 +14,7 @@ from plots_tests import plot
 DEFAULT_CONFIG = Path("python/test/suite.json")
 RESULTS = Path("results")
 
+
 def run(numbers=(), bin_dir=DEFAULT_BIN, output=RESULTS, config=DEFAULT_CONFIG,
         *, run_name=None, calculate_only=False):
 
@@ -33,11 +34,12 @@ def run(numbers=(), bin_dir=DEFAULT_BIN, output=RESULTS, config=DEFAULT_CONFIG,
         root = output / "runs" / run_name
         bin_dir = Path(bin_dir).resolve()
         config = Path(config).resolve()
-        
+
         print(f"Прогон тестов: {root}")
 
         root.mkdir(parents=True)
         shutil.copyfile(config, root / "suite.json")
+
         plans = prepare(config, root, bin_dir, selection)
         plots, summary, failed = execute(root, plans, bin_dir, output, calculate_only=calculate_only)
 

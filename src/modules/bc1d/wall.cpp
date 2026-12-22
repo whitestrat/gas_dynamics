@@ -4,7 +4,17 @@
 
 class Wall : public BC1d{
 public:    
-    void init(const vec& params) override{}
+    void init(const vec&) override{}
+    void fill_left(vec& u, size_t order) const override {
+        for(size_t i = 0; i < order; i++){
+            u[order-1-i] = -u[order+i];
+        }
+    }
+    void fill_right(vec& u, size_t order) const override {
+        for(size_t i = 0; i < order; i++){
+            u[u.size()-order+i] = -u[u.size()-order-1-i];
+        }
+    }
     void fill_left(Mesh mesh, W w, size_t order) const override {
         for(size_t i = 0; i < order; i++){
             size_t fic = order - 1 - i;

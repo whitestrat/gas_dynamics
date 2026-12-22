@@ -75,8 +75,11 @@ public:
     //Выбор шага по времени
     template<typename State>
     double dt(State state, vec& a, Mesh mesh, double CFL){
-        double dt = dt_CFL(state, a, mesh, CFL);
-        if(t+dt >= t_end){
+        return choose_dt(dt_CFL(state, a, mesh, CFL));
+    }
+
+    double choose_dt(double dt){
+        if(t_end - t - dt <= 1e-12*t_end){
                 _should_write = true;
                 dt = t_end - t;
         }

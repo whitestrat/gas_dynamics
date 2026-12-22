@@ -32,7 +32,7 @@ public:
     GodunovSolver() : Solver(/*order*/1){}
     void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
               BC1d* _bc_left, BC1d* _bc_right, Writer* _writer,
-              TimeManager* _tm, std::unordered_map<std::string, std::string>& options) override {
+              TimeManager* _tm, std::unordered_map<std::string, std::string>&) override {
             
             mesh = _mesh; w = _state;
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;

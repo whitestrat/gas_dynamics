@@ -115,6 +115,79 @@ def prepare_reference(folder, n, case, suite, bin_dir):
     save_csv(folder / "reference.csv", exact, PROFILE_FIELDS)
 
 
+def prepare_transport(folder, n, test):
+    mesh = Mesh1d(0, 1, n)
+    mesh.write(folder)
+
+    left = mesh.nodes[:-1]
+    right = mesh.nodes[1:]
+    dx = right - left
+
+    if test == "lin_sine":
+        integral = (np.cos(2 * np.pi * left) - np.cos(2 * np.pi * right)) / (2 * np.pi)
+    else:
+        integral = np.maximum(0, np.minimum(right, 0.3) - np.maximum(left, 0.1))
+
+        a = np.clip(left - 0.45, 0, 0.5)
+        b = np.clip(right - 0.45, 0, 0.5)
+        integral += (b - a) / 2 - (np.sin(4 * np.pi * b) - np.sin(4 * np.pi * a)) / (8 * np.pi)
+
+    # После целого числа периодов точные средние совпадают с начальными.
+    for file in ("initial_state.csv", "reference.csv"):
+        save_csv(folder / file, integral / dx, ("u",))
+
+
+def prepare_cross(folder, n, case, suite, bin_dir):
+    mesh = Mesh1d(*suite["domain"], n)
+    mesh.write(folder)
+    samples = 32
+    x0 = case.get("discontinuity", suite["discontinuity"])
+
+    with TemporaryDirectory() as temporary:
+        fine = Mesh1d(*suite["domain"], samples * n)
+        fine.write(Path(temporary))
+        calc = riemann_calculation(temporary, Path(temporary) / "mesh.csv", case, x0)
+        process = calc.run(bin_dir, capture_output=True, check=False)
+        if process.returncode:
+            raise RuntimeError(f"Ошибка расчёта эталона в {folder}: {process.stderr.strip()}")
+        layer = calc.load_layer()
+
+    exact = [layer[name].reshape(n, samples).mean(axis=1) for name in PROFILE_FIELDS[:3]]
+    save_csv(folder / "reference.csv", np.column_stack(exact), PROFILE_FIELDS[:3])
+
+
+def transport_config(directory, inputs, run):
+    scheme = run["scheme"]
+    solver = {"name": scheme}
+    if scheme == "upwind":
+        solver["name"] = "ugoloc"
+    if scheme.startswith("tvd_"):
+        solver = {"name": "tvd", "options": run["solver_options"]}
+    boundary = {"type": "periodic", "params": {}}
+    return {
+        "type": "transfer", "path": str(directory), "mesh": str(inputs / "mesh.csv"),
+        "initial_state": str(inputs / "initial_state.csv"), "transfer_velocity": 1.0,
+        "boundary": {"left": boundary, "right": boundary},
+        "time": {"t_end": 1.0 if run["test"] == "lin_sine" else 5.0,
+                 "CFL": run["CFL"], "latest_step_only": True},
+        "modules": {"solver": solver},
+    }
+
+
+def cross_config(directory, inputs, case, suite, run):
+    states = {}
+    for side in ("left", "right"):
+        states[side] = dict(zip(PROFILE_FIELDS[:3], case[side]))
+    return {
+        "type": "cross_test", "path": str(directory), "mesh": str(inputs / "mesh.csv"),
+        "states": states, "discontinuity": case.get("discontinuity", suite["discontinuity"]),
+        "time": {"t_end": case["time"], "CFL": run["CFL"], "latest_step_only": True},
+        "modules": {"solver": {"name": "cross", "options": {"energy": run["energy_form"]}},
+                    "eos": "ideal_gas", "eos_params": {"gamma": case["gamma"]}},
+        "viscosity": {"type": run["solver_options"]["viscosity"]},
+    }
+
+
 def solver_config(directory, inputs, case, suite, run):
     module = run["scheme"]
     cfl = run.get("CFL")
@@ -155,7 +228,7 @@ def solver_config(directory, inputs, case, suite, run):
 
 
 def select_cfl_values(spec, group, scheme, n, selected_series):
-    
+
     if "CFL_by_N" in group:
         return [group["CFL_by_N"][str(n)]], None
 
@@ -185,9 +258,12 @@ def plan_series(name, spec, suite, selected_series):
     default_params = suite.get("riemann_params", [])
     flux_by_solver = spec.get("riemann_by_solver", suite.get("riemann_by_solver", {}))
     runs = []
+
     for group in spec["runs"]:
         fluxes = group.get("riemann_solvers", spec.get("riemann_solvers"))
+        # Настройки группы имеют приоритет над настройками серии.
         solver_options = suite.get("solver_options", {}).copy()
+        solver_options.update(spec.get("solver_options", {}))
         solver_options.update(group.get("solver_options", {}))
         schemes = group.get("solvers", spec.get("solvers", suite["solvers"]))
         cfl_power = group.get("CFL_power")
@@ -205,11 +281,15 @@ def plan_series(name, spec, suite, selected_series):
 
         for test in group["tests"]:
             reference_case = "entropy_wave" if test in SMOOTH_CASES else test
+            if spec["kind"] == "cross":
+                reference_case = test + "_cross"
 
             for scheme, flux, params in choices:
                 scheme_cfl = cfl_by_solver.get(scheme)
                 variable_cfl = cfl_power is not None or "CFL_by_N" in group or isinstance(scheme_cfl, dict)
                 base = Path(name) / test / scheme
+                if spec["kind"] == "cross":
+                    base /= group["energy_form"]
                 if fluxes is not None:
                     base /= flux
 
@@ -227,6 +307,8 @@ def plan_series(name, spec, suite, selected_series):
                             "variable_cfl": variable_cfl,
                             "reference": reference.as_posix(),
                         }
+                        if spec["kind"] == "cross":
+                            run["energy_form"] = group["energy_form"]
                         if scheme in solver_options:
                             run["solver_options"] = solver_options[scheme]
                         if source is None:
@@ -312,28 +394,31 @@ def prepare(config, root, bin_dir, names):
 
     plans = []
     inputs = {}
+
     for name, spec in series.items():
         plan = {"name": name, "settings": spec}
         if spec["kind"] != "checks":
             plan["runs"] = plan_series(name, spec, suite, series)
             for run in plan["runs"]:
                 folder = (root / run["reference"]).parent
-                inputs[folder] = (run["test"], run["N"])
+                inputs[folder] = (run["test"], run["N"], spec["kind"])
         plans.append(plan)
 
-    if inputs and not (bin_dir / "gd1d").is_file():
-        raise FileNotFoundError(f"Программа не собрана: {bin_dir / 'gd1d'}")
-
-    # Один комплект входных файлов на задачу и сетку для всех серий.
-    for folder, (test, n) in inputs.items():
-        prepare_reference(folder, n, cases[test], suite, bin_dir)
+    for folder, (test, n, kind) in inputs.items():
+        if kind == "transfer":
+            prepare_transport(folder, n, test)
+        elif kind == "cross":
+            prepare_cross(folder, n, cases[test], suite, bin_dir)
+        else:
+            prepare_reference(folder, n, cases[test], suite, bin_dir)
 
     for plan in plans:
         spec = plan["settings"]
+        kind = spec["kind"]
         folder = root / plan["name"]
         folder.mkdir(parents=True)
 
-        if spec["kind"] == "checks":
+        if kind == "checks":
             plan["checks"] = prepare_riemann(root, folder, spec["checks"], cases, suite, bin_dir)
             continue
 
@@ -341,8 +426,13 @@ def prepare(config, root, bin_dir, names):
             directory = root / run["directory"]
             directory.mkdir(parents=True)
             inputs_folder = (root / run["reference"]).parent
-            settings = solver_config(directory, inputs_folder, cases[run["test"]], suite, run)
-            write_json(directory / "config.json", settings)
-            run["config"] = settings
+            if kind == "transfer":
+                run_config = transport_config(directory, inputs_folder, run)
+            elif kind == "cross":
+                run_config = cross_config(directory, inputs_folder, cases[run["test"]], suite, run)
+            else:
+                run_config = solver_config(directory, inputs_folder, cases[run["test"]], suite, run)
+            write_json(directory / "config.json", run_config)
+            run["config"] = run_config
 
     return plans

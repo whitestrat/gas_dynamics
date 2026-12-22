@@ -123,7 +123,7 @@ public:
 private:
     // Оценка Дэвиса
     void speeds_davis(W wL, W wR, const double* aL, const double* aR,
-                      double* S_L, double* S_R, const std::size_t* face_ind) const {
+                      double* S_L, double* S_R, const std::size_t*) const {
         for (std::size_t i = 0; i < wL.N; ++i) {
             S_L[i] = std::fmin(wL.u[i] - aL[i], wR.u[i] - aR[i]);
             S_R[i] = std::fmax(wL.u[i] + aL[i], wR.u[i] + aR[i]);
@@ -180,7 +180,7 @@ private:
 
     // Оценка по давлению
     void speeds_pressure(W wL, W wR, const double* aL, const double* aR,
-                         double* S_L, double* S_R, const std::size_t* face_ind) const {
+                         double* S_L, double* S_R, const std::size_t*) const {
 
         GuessInput in{wL.rho, wR.rho, wL.u, wR.u, wL.P, wR.P, aL, aR, wL.N};
 
@@ -190,11 +190,6 @@ private:
         guess_pressure(in, p_star.data());
 
         for (std::size_t i = 0; i < nf; ++i) {
-            std::size_t face = i;
-            if (face_ind != nullptr) {
-                face = face_ind[i];
-            }
-
             S_L[i] = wL.u[i] - aL[i];
             S_R[i] = wR.u[i] + aR[i];
 
