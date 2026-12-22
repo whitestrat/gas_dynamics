@@ -72,7 +72,7 @@ public:
 
         const std::size_t count = hllс_faces.size(); // Количество граней с разрывом
         if (count == 0) { // Нет разрыва
-            standart_flux(wL, result);
+            eos_->flows(wL, result);
             return 0;
         }
         if (count == nf) { // Поток HLLC на всех гранях
@@ -113,7 +113,7 @@ public:
             }
         }
 
-        standart_flux(smooth, result, smooth_faces.data());
+        eos_->flows(smooth, result, smooth_faces.data());
         solve_hllc(left, right, result, hllс_faces.data());
         return count;
     }
@@ -200,36 +200,6 @@ private:
     }
 
 
-    // Стандартный поток (нет разрыва)
-    void standart_flux(W w, F result, const std::size_t* face_ind = nullptr) const {
-        if (!result.F_m || !result.F_imp || !result.F_e) {
-            throw std::invalid_argument("RiemannHLLC:: standart_flux: empty result");
-        }
-
-        std::vector<double> E(w.N);
-        eos_->total_energy(w, E.data());
-
-        for (std::size_t i = 0; i < w.N; ++i) {
-            std::size_t face = i;
-            if (face_ind != nullptr) {
-                face = face_ind[i];
-            }
-
-            double rho = w.rho[i], u = w.u[i], p = w.P[i];
-            double F_m = rho * u;
-            double F_imp = rho * u * u + p;
-            double F_e = (rho * E[i] + p) * u;
-
-            if (!ok(F_m) || !ok(F_imp) || !ok(F_e)) {
-                calc_error("standart_flux: destruction flux", face);
-            }
-
-            result.F_m[face] = F_m;
-            result.F_imp[face] = F_imp;
-            result.F_e[face] = F_e;
-        }
-    }
-
 
     // Поток HLLC через грани (разрыв)
     void solve_hllc(W wL, W wR, F result, const std::size_t* face_ind = nullptr) const {
@@ -250,8 +220,8 @@ private:
         // Консервативные переменные и стандартные потоки с обеих сторон
         eos_->to_conservative(wL, QL);
         eos_->to_conservative(wR, QR);
-        standart_flux(wL, FL);
-        standart_flux(wR, FR);
+        eos_->flows(wL, FL);
+        eos_->flows(wR, FR);
 
         // Скорости звука, энергии и выбор оценки крайних волн
         std::vector<double> aL(nf), aR(nf), EL(nf), ER(nf), S_L(nf), S_R(nf);

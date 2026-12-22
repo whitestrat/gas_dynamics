@@ -92,6 +92,9 @@ int main(int argc, const char* argv[]){
 
         t_end = config["time"]["t_end"].get<double>();
         CFL = config["time"]["CFL"].get<double>();
+        if (!std::isfinite(CFL) || CFL <= 0.0) {     
+            throw std::invalid_argument("CFL must be positive number");
+        }
         if(config["time"].contains("out_time_interval")){
             out_by_step = false;
             out_by_time = true;
@@ -119,11 +122,15 @@ int main(int argc, const char* argv[]){
         for (const auto& x : config["modules"]["eos_params"]){
             eos_params.push_back(x.get<double>());
         }
-        riemann_solver_name = config["modules"]["riemann_solver"];
-        for (const auto& x : config["modules"]["riemann_params"]){
-            riemann_params.push_back(x.get<double>());
+        if(config["modules"].contains("riemann_solver")){
+            riemann_solver_name = config["modules"]["riemann_solver"];
+            for (const auto& x : config["modules"]["riemann_params"]){
+                riemann_params.push_back(x.get<double>());
+            }
         }
-
+        else{
+            riemann_solver_name = "None";
+        }
 
 
     }catch(const json::exception& e){
@@ -138,17 +145,16 @@ int main(int argc, const char* argv[]){
         //Импорт модулей
         //Уравнение состояния
         auto EoS = ModuleLoader::import_class<eos_intf::Class>(
-            eos_name+".so", eos_intf::create_f_name, eos_intf::delete_f_name,
-            eos_params.data(), eos_params.size());
+            eos_name+".so", eos_intf::create_f_name, eos_intf::delete_f_name
+        );
+        EoS -> init(eos_params.data(), eos_params.size());
         //Решатель Римана
-        const auto riemann_module = riemann_solver_name + ".so";
-        auto create_riemann = ModuleLoader::import<create_solver_f>(
-            riemann_module, riemann_interface::create_f_name);
-        auto destroy_riemann = ModuleLoader::import<delete_solver_f>(
-            riemann_module, riemann_interface::delete_f_name);
-        std::unique_ptr<RiemannSolver, delete_solver_f> Riem(
-            create_riemann(EoS.get(), riemann_params.data(), riemann_params.size()), destroy_riemann);
-        if (!Riem) throw std::runtime_error("Не удалось создать решатель Римана.");
+        auto Riem = ModuleLoader::import_class<riemann_interface::Class>(
+            riemann_solver_name + ".so", riemann_interface::create_f_name, riemann_interface::delete_f_name
+        );
+        if(Riem){
+            Riem->init(EoS.get(), riemann_params.data(), riemann_params.size());
+        }
         //Граничные условия
         auto bc_left = ModuleLoader::import_class<bc1d_intf::Class>(
             left_boundary_type+".so", bc1d_intf::create_f_name, bc1d_intf::delete_f_name
@@ -178,11 +184,9 @@ int main(int argc, const char* argv[]){
             throw std::runtime_error("Invalid write interval");
         }
 
-
-
         //Чтение сетки и начальных условий
         rapidcsv::Document mesh_file(mesh_path);
-        vec mesh_0 = mesh_file.GetColumn<double>("x");
+        vec x_0 = mesh_file.GetColumn<double>("x");
 
         rapidcsv::Document initial_state_file(initial_state_path);
         vec rho_0 = initial_state_file.GetColumn<double>("rho");
@@ -190,51 +194,9 @@ int main(int argc, const char* argv[]){
         vec P_0 = initial_state_file.GetColumn<double>("P");
 
 
-        //Создаём фиктивные ячейки
-        size_t n_fic = solver->get_order();
-        size_t Np = rho_0.size(); // Число физических ячеек
-        if (Np < n_fic || mesh_0.size() != Np + 1 || u_0.size() != Np || P_0.size() != Np) {
-            throw std::invalid_argument("Размеры сетки и начальных данных не совпадают.");
-        }
-        if (!std::isfinite(CFL) || CFL <= 0.0) {
-            throw std::invalid_argument("CFL должно быть положительным числом.");
-        }
-        for (size_t i = 0; i < Np; ++i) {
-            if (!(mesh_0[i + 1] > mesh_0[i]) || !std::isfinite(mesh_0[i + 1]) ||
-                !std::isfinite(mesh_0[i]) || !std::isfinite(u_0[i]) ||
-                !(rho_0[i] > 0.0) || !(P_0[i] > 0.0) ||
-                !std::isfinite(rho_0[i]) || !std::isfinite(P_0[i])) {
-                throw std::invalid_argument("Некорректная сетка или начальное состояние.");
-            }
-        }
-        size_t N = Np + 2*n_fic; // Число всех ячеек
-        vec mesh_data(N+1);
-
-        Container states;
-        W w;
-        states.alocate(N);
-        w.link(states);
-        for(size_t i = 0; i < mesh_0.size(); i++){
-            mesh_data[i+n_fic] = mesh_0[i];
-        }
-        Mesh mesh{mesh_data.data(), mesh_data.size()};
-
-        for(size_t i = 0; i < rho_0.size(); i++){
-            w.rho[i+n_fic] = rho_0[i];
-            w.u[i+n_fic] = u_0[i];
-            w.P[i+n_fic] = P_0[i];
-        }
-        bc_left->fill_left(mesh, w, n_fic);
-        bc_right->fill_right(mesh, w, n_fic);
-        solver->init(mesh, w, EoS.get(), Riem.get(), 
+        solver->init(x_0, rho_0, u_0, P_0, EoS.get(), Riem.get(), 
                      bc_left.get(), bc_right.get(), writer.get(),
                     &tm, solver_options);
-
-        vec centers(Np);
-        for (size_t i = 0; i < Np; ++i) {
-            centers[i] = 0.5 * (mesh_0[i] + mesh_0[i + 1]);
-        }
-        writer->write_space(Np, {{"x", centers.data(), Np}});
         
         while (tm.continue_calc()) {
             solver->advance(CFL);

@@ -55,7 +55,7 @@ public:
 
         const std::size_t count = roe_faces.size(); // Количество граней с разрывом
         if (count == 0) { // Нет разрыва
-            standart_flux(wL, result);
+            eos_->flows(wL, result);
             return 0;
         }
         if (count == nf) { // поток Роу на всех гранях
@@ -98,7 +98,7 @@ public:
             }
         }
 
-        standart_flux(smooth, result, smooth_faces.data());
+        eos_->flows(smooth, result, smooth_faces.data());
         solve_roe(left, right, result, roe_faces.data());
         return count;
     }
@@ -255,38 +255,6 @@ private:
         }
     }
 
-    // Стандартный поток (без разрыва)
-    void standart_flux(W w, F result, const std::size_t* face_ind = nullptr) const {
-        if (!result.F_m || !result.F_imp || !result.F_e) {
-            throw std::invalid_argument("RiemannRoe:: standart_flux: empty input");
-        }
-
-        std::size_t nf = w.N; // Число граней
-        std::vector<double> E(nf);
-
-        // Полная энергия
-        eos_->total_energy(w, E.data());
-
-        for (std::size_t i = 0; i < w.N; ++i) {
-            std::size_t face = i;
-            if (face_ind != nullptr) {
-                face = face_ind[i];
-            }
-
-            double rho = w.rho[i], u = w.u[i], p = w.P[i];
-            double F_m = rho * u;
-            double F_imp = rho * u * u + p;
-            double F_e = (rho * E[i] + p) * u;
-
-            if (!ok(F_m) || !ok(F_imp) || !ok(F_e)) {
-                calc_error("standart_flux: destruction flux", face);
-            }
-
-            result.F_m[face] = F_m;
-            result.F_imp[face] = F_imp;
-            result.F_e[face] = F_e;
-        }
-    }
 
     // Поток Роу через грани (разрыв)
     void solve_roe(W wL, W wR, F result, const std::size_t* face_ind = nullptr) const {
@@ -316,8 +284,8 @@ private:
         FL.link(FL_data);
         FR.link(FR_data);
 
-        standart_flux(wL, FL);
-        standart_flux(wR, FR);
+        eos_->flows(wL, FL);
+        eos_->flows(wR, FR);
 
         // Итоговые потоки с учетом вклада трех волн
         for (std::size_t i = 0; i < nf; ++i) {
