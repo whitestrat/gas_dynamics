@@ -4,6 +4,7 @@
 
 class EOS;   // в modules/eos/eos_intf.hpp
 
+// CHECK: RIEMANN_FACTORY
 // Записывает только потоки F на гранях при S=0
 class RiemannSolver {
 public:

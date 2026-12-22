@@ -265,6 +265,7 @@ private:
 
 
     // Поток Ошера через грани (разрыв)
+    // CHECK: RIEMANN_OSHER
     void solve_osher(W wL, W wR, F result, const std::size_t* face_ind = nullptr) const {
 
         const std::size_t nf = wL.N; // Число граней поданых на решение (не вся сетка)

@@ -300,7 +300,7 @@ private:
     }
 
     // CHECK: CROSS_ENERGY
-    // Недивергентная форма из расчета на Python
+    // Недивергентная форма
     void epsilon_n_plus1() {
         for (std::size_t i = 0; i < N; ++i) {
             const double dV = V_new[i] - V[i];

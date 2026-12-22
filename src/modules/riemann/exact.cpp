@@ -118,6 +118,7 @@ public:
 
 
     // Функция W(S) Феде для задачи Римана
+    // CHECK: RIEMANN_EXACT
     void primitive_S(W wL, W wR, const double* S, W result) const {
         if (!S || wL.N != wR.N || wL.N != result.N) {
             throw std::invalid_argument("RiemannExact:: primitive_S: empty S/wL/wR/result or different size");

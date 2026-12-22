@@ -121,6 +121,7 @@ public:
 
 
 private:
+    // CHECK: RIEMANN_HLL
     // Оценка Дэвиса
     void speeds_davis(W wL, W wR, const double* aL, const double* aR,
                       double* S_L, double* S_R, const std::size_t* face_ind) const {

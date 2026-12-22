@@ -236,7 +236,7 @@ private:
             speeds_pressure(wL, wR, aL.data(), aR.data(), S_L.data(), S_R.data(), face_ind);
         }
 
-
+        // CHECK: RIEMANN_HLLC
         for (std::size_t i = 0; i < nf; ++i) {
             std::size_t face = i;
             if (face_ind != nullptr) {

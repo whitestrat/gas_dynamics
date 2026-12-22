@@ -107,6 +107,7 @@ public:
 
 private:
     // Средние параметры Роу
+    // CHECK: RIEMANN_ROE
     void average_parameters(W wL, W wR, double* rho_av, double* u_av, double* H_av, double* a_av) const {
         if (!rho_av || !u_av || !H_av || !a_av) {
             throw std::invalid_argument("RiemannRoe:: average_parameters: empty input");
@@ -198,6 +199,7 @@ private:
     }
 
     // Модули скоростей волн с энтропийной поправкой для первой и третьей
+    // CHECK: ENTROPY_FIX
     void entropy_correction(W wL, W wR, const std::vector<double>* lambda, std::vector<double>* speed) const {
         if (!lambda || !speed) {
             throw std::invalid_argument("RiemannRoe:: entropy_correction: empty input");
