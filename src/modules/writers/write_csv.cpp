@@ -172,6 +172,7 @@ public:
 
     void remember(double t, const std::vector<WriterValue>& values) override {
         check_open();
+        step++;
         auto names = get_names(values);
         names.insert(names.begin(), "t");
         if (time_names_.empty()) {
