@@ -1,6 +1,5 @@
 #include "solver_intf.hpp"
 #include <cmath>
-#include "lib/reconstruction/minmod.hpp"
 #include "lib/reconstruction/linear_reconstruction.hpp"
 
 
@@ -11,6 +10,7 @@ class GodunovKolganSolver : public Solver{
     RiemannSolver* Riem;
 
     slopes_f slopes;
+    max_recon_f max_recon;
 
     Writer* writer;
     TimeManager* tm;
@@ -56,16 +56,8 @@ public:
             const auto order = get_order();
             const auto rows = N-2*order;
 
-            //Определяем тип реконструкции
-            slopes = slopes_minmod;
-            if(options.contains("reconstruction")){
-                if(options["reconstruction"] == "minmod"){
-                    slopes = slopes_minmod;
-                }
-                else{
-                    throw std::runtime_error("unknown reconstruction type" + options["reconstruction"]);
-                }
-            }
+            slopes = choose_slopes_f(options);
+            max_recon = choose_max_recon_f(options);
             time_layer = std::vector<WriterColumn>{
                 WriterColumn{"density", w.rho+order, rows}, 
                 WriterColumn{"velocity", w.u+order, rows},
@@ -117,9 +109,13 @@ public:
 
         //Линейная реконструкция
         slopes(w, mesh, sl);
+        if (max_recon) max_recon(w.shift(1), mesh.shift(1), sl);
         reconstruct_values(w.shift(1), sl, delta_x.data()+1, wl, wr);
         auto t1 = tm->now();
         //Потоки
+        if (max_recon && bc_left->is_periodic() && bc_right->is_periodic()) {
+            match_periodic_faces(wl, wr);
+        }
         Riem->flux_S0(wr-1, wl+1, f);
 
         auto t2 = tm->now();

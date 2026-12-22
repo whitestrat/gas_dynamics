@@ -51,6 +51,7 @@ int main(int argc, const char* argv[]){
     std::string out_path;
     std::string mesh_path;
     std::string initial_state_path;
+    std::string initial_state_layout;
     std::string left_boundary_type;
     vec lb_params;
     std::string right_boundary_type;
@@ -78,6 +79,7 @@ int main(int argc, const char* argv[]){
         mesh_path = config["mesh"];
 
         initial_state_path = config["initial_state"];
+        initial_state_layout = config.value("initial_state_layout", "cells");
 
         left_boundary_type = config["boundary"]["left"]["type"];
         right_boundary_type = config["boundary"]["right"]["type"];
@@ -119,7 +121,10 @@ int main(int argc, const char* argv[]){
         for (const auto& x : config["modules"]["eos_params"]){
             eos_params.push_back(x.get<double>());
         }
-        riemann_solver_name = config["modules"]["riemann_solver"];
+        riemann_solver_name = config["modules"].value("riemann_solver", "none");
+        if (riemann_solver_name == "none" && solver_name != "maccormack") {
+            throw std::invalid_argument("Для этой схемы нужен решатель Римана.");
+        }
         for (const auto& x : config["modules"]["riemann_params"]){
             riemann_params.push_back(x.get<double>());
         }
@@ -141,10 +146,13 @@ int main(int argc, const char* argv[]){
             eos_name+".so", eos_intf::create_f_name, eos_intf::delete_f_name,
             eos_params.data(), eos_params.size());
         //Решатель Римана
-        auto Riem = ModuleLoader::import_class<riemann_interface::Class>(
-            riemann_solver_name + ".so", riemann_interface::create_f_name,
-            riemann_interface::delete_f_name);
-        Riem->init(EoS.get(), riemann_params.data(), riemann_params.size());
+        std::unique_ptr<RiemannSolver, delete_solver_f> Riem(nullptr, nullptr);
+        if (riemann_solver_name != "none") {
+            Riem = ModuleLoader::import_class<riemann_interface::Class>(
+                riemann_solver_name + ".so", riemann_interface::create_f_name,
+                riemann_interface::delete_f_name);
+            Riem->init(EoS.get(), riemann_params.data(), riemann_params.size());
+        }
         //Граничные условия
         auto bc_left = ModuleLoader::import_class<bc1d_intf::Class>(
             left_boundary_type+".so", bc1d_intf::create_f_name, bc1d_intf::delete_f_name
@@ -188,8 +196,16 @@ int main(int argc, const char* argv[]){
 
         //Создаём фиктивные ячейки
         size_t n_fic = solver->get_order();
-        size_t Np = rho_0.size(); // Число физических ячеек
-        if (Np < n_fic || mesh_0.size() != Np + 1 || u_0.size() != Np || P_0.size() != Np) {
+        const bool point_input = initial_state_layout == "points";
+        if (!point_input && initial_state_layout != "cells") {
+            throw std::invalid_argument("Неизвестный формат начального состояния.");
+        }
+        if (mesh_0.size() <= n_fic) {
+            throw std::invalid_argument("Размеры сетки и начальных данных не совпадают.");
+        }
+        size_t Np = mesh_0.size() - 1; // Число физических ячеек
+        const size_t initial_size = point_input ? 4*Np+1 : Np;
+        if (rho_0.size() != initial_size || u_0.size() != initial_size || P_0.size() != initial_size) {
             throw std::invalid_argument("Размеры сетки и начальных данных не совпадают.");
         }
         if (!std::isfinite(CFL) || CFL <= 0.0) {
@@ -197,10 +213,14 @@ int main(int argc, const char* argv[]){
         }
         for (size_t i = 0; i < Np; ++i) {
             if (!(mesh_0[i + 1] > mesh_0[i]) || !std::isfinite(mesh_0[i + 1]) ||
-                !std::isfinite(mesh_0[i]) || !std::isfinite(u_0[i]) ||
-                !(rho_0[i] > 0.0) || !(P_0[i] > 0.0) ||
+                !std::isfinite(mesh_0[i])) {
+                throw std::invalid_argument("Некорректная сетка.");
+            }
+        }
+        for (size_t i = 0; i < initial_size; ++i) {
+            if (!std::isfinite(u_0[i]) || !(rho_0[i] > 0.0) || !(P_0[i] > 0.0) ||
                 !std::isfinite(rho_0[i]) || !std::isfinite(P_0[i])) {
-                throw std::invalid_argument("Некорректная сетка или начальное состояние.");
+                throw std::invalid_argument("Некорректное начальное состояние.");
             }
         }
         size_t N = Np + 2*n_fic; // Число всех ячеек
@@ -215,10 +235,34 @@ int main(int argc, const char* argv[]){
         }
         Mesh mesh{mesh_data.data(), mesh_data.size()};
 
-        for(size_t i = 0; i < rho_0.size(); i++){
-            w.rho[i+n_fic] = rho_0[i];
-            w.u[i+n_fic] = u_0[i];
-            w.P[i+n_fic] = P_0[i];
+        if (point_input && solver_name != "maccormack") {
+            // Усредняем консервативные величины по трём внутренним точкам Гаусса.
+            W points{rho_0.data(), u_0.data(), P_0.data(), initial_size};
+            Container point_data, mean_data;
+            point_data.alocate(initial_size);
+            mean_data.alocate(Np);
+            Q point_q, mean_q;
+            point_q.link(point_data);
+            mean_q.link(mean_data);
+            if (EoS->to_conservative(points, point_q) != 0) {
+                throw std::invalid_argument("Некорректное начальное состояние.");
+            }
+            for (size_t j = 0; j < 3; ++j) {
+                for (size_t i = 0; i < Np; ++i) {
+                    mean_q[j][i] = (5*point_q[j][4*i+1] + 8*point_q[j][4*i+2] +
+                                    5*point_q[j][4*i+3]) / 18;
+                }
+            }
+            if (EoS->to_primitive(mean_q, w.shift(n_fic)) != 0) {
+                throw std::invalid_argument("Некорректное среднее начальное состояние.");
+            }
+        } else {
+            for (size_t i = 0; i < Np; ++i) {
+                size_t index = point_input ? 4*i+2 : i;
+                w.rho[i+n_fic] = rho_0[index];
+                w.u[i+n_fic] = u_0[index];
+                w.P[i+n_fic] = P_0[index];
+            }
         }
         bc_left->fill_left(mesh, w, n_fic);
         bc_right->fill_right(mesh, w, n_fic);
@@ -248,8 +292,8 @@ int main(int argc, const char* argv[]){
             {"cpu_s", static_cast<double>(loop_ticks) / CLOCKS_PER_SEC},
             {"steps", static_cast<double>(steps)}
         });
-        if (failure) std::rethrow_exception(failure);
         writer->write();
+        if (failure) std::rethrow_exception(failure);
 
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

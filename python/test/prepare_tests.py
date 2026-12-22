@@ -13,7 +13,10 @@ TORO = Path("python/test/toro.json")
 SMOOTH_CASES = ("smooth_variable_cfl", "smooth_fixed_cfl", "smooth_timing")
 PROFILE_FIELDS = ("density", "velocity", "pressure", "internal_energy")
 
-DEFAULT_CFL = {"godunov_kolgan": 0.4, "eno3": 0.4, "weno5": 0.4}
+DEFAULT_CFL = {
+    "godunov_kolgan": 0.4, "eno3": 0.4, "weno5": 0.4,
+    "maccormack": 0.8, "semenov": 0.4, "semenov_sim": 0.4,
+}
 
 
 def write_json(path, data):
@@ -123,6 +126,10 @@ def solver_config(directory, inputs, case, suite, run):
         solver["name"] = "eno"
         options = dict(options or {})
         options["weighted"] = "true" if module == "weno5" else "false"
+    if module in ("semenov", "semenov_sim"):
+        solver["name"] = "godunov_kolgan"
+        options = dict(options or {})
+        options["use_max_reconstruction"] = "semenov" if module == "semenov" else "simultaneous_tilt"
     if options:
         solver["options"] = options
 

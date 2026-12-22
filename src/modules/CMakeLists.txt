@@ -24,5 +24,5 @@ add_gd_module(osher riemann/osher.cpp)
 add_gd_module(hll riemann/hll.cpp)
 add_gd_module(hllc riemann/hllc.cpp)
 
-# add_gd_module(maccormack schemes1d/MacCormack.cpp)
+add_gd_module(maccormack schemes1d/MacCormack.cpp)
 # add_gd_module(ugoloc transfer_schemes/ugoloc.cpp)

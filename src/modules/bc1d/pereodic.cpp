@@ -3,7 +3,8 @@
 #include <cstddef>
 
 class Periodic : public BC1d{
-public:    
+public:
+    bool is_periodic() const override { return true; }
     void init(const vec& params) override{}
     void fill_left(Mesh mesh, W w, size_t order) const override {
         for(size_t i = 0; i < order; i++){

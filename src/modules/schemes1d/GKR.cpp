@@ -1,6 +1,5 @@
 #include "solver_intf.hpp"
 #include <cmath>
-#include "lib/reconstruction/minmod.hpp"
 #include "lib/reconstruction/linear_reconstruction.hpp"
 
 class GKRSolver : public Solver{
@@ -8,6 +7,8 @@ class GKRSolver : public Solver{
     W w;
     EOS* EoS;
     RiemannSolver* Riem;
+    slopes_f slopes;
+    max_recon_f max_recon;
 
     Writer* writer;
     TimeManager* tm;
@@ -45,11 +46,13 @@ public:
     GKRSolver() : Solver(/*order*/2){}
     void init(Mesh _mesh, W _state, EOS* _EoS, RiemannSolver* _Riem, 
         BC1d* _bc_left, BC1d* _bc_right, Writer* _writer, TimeManager* _tm,
-        std::unordered_map<std::string, std::string>& option) override {
+        std::unordered_map<std::string, std::string>& options) override {
             mesh = _mesh; w = _state;
             EoS = _EoS; Riem = _Riem; writer = _writer; tm = _tm;
             bc_left = _bc_left; bc_right = _bc_right;
             N = w.N;
+            slopes = choose_slopes_f(options);
+            max_recon = choose_max_recon_f(options);
             const auto order = get_order();
             const auto rows = N-2*order;
 
@@ -104,7 +107,8 @@ public:
         bc_right->fill_right(mesh, w, order);
         //Линейная реконструкция
         auto t0 = tm->now();
-        slopes_minmod(w, mesh, sl);
+        slopes(w, mesh, sl);
+        if (max_recon) max_recon(w.shift(1), mesh.shift(1), sl);
         auto t1 = tm->now();
         reconstruct_values(w.shift(1), sl, delta_x.data()+1, wl, wr);
 
@@ -136,6 +140,9 @@ public:
         reconstruct_values(tilde_w, sl, delta_x.data()+1, wl, wr);
         auto t3 = tm->now();
         //Потоки
+        if (max_recon && bc_left->is_periodic() && bc_right->is_periodic()) {
+            match_periodic_faces(wl, wr);
+        }
         Riem -> flux_S0(wr-1, wl+1, f);
         auto t4 = tm->now();
         //Обновление только физических ячеек

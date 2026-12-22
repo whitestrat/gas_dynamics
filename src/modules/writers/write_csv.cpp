@@ -103,7 +103,8 @@ class CsvWriter : public Writer {
     std::size_t last_step_ = 0;
 
     std::vector<std::string> constant_names_, space_names_, time_names_, layer_names_;
-    std::vector<std::vector<double>> time_rows_;
+    std::vector<double> constant_values_;
+    std::vector<std::vector<double>> space_data_, time_rows_;
 
     void check_open() const {
         if (directory_.empty() || finished_) {
@@ -144,29 +145,32 @@ public:
 
     void write_constants(const std::vector<WriterValue>& values) override {
         check_open();
-        if (values.empty() || !constant_names_.empty()) {
-            throw std::invalid_argument("Передайте непустой список констант один раз");
-        }
         auto names = get_names(values);
         check_new_names(names);
-
-        std::vector<double> row;
-        for (const auto& item : values) {
-            row.push_back(item.value);
+        constant_names_.insert(constant_names_.end(), names.begin(), names.end());
+        for (const auto& value : values) {
+            constant_values_.push_back(value.value);
         }
-        save_csv(directory_ / "c.csv", names, [&](std::ostream& out) { write_row(out, row); });
-        constant_names_ = std::move(names);
     }
 
     void write_space(std::size_t rows, const std::vector<WriterColumn>& columns) override {
         check_open();
-        if (space_rows_ != 0 || (layer_count_ != 0 && rows != layer_rows_)) {
-            throw std::invalid_argument("Таблица f_x пишется один раз, на той же сетке, что и слои");
+        if (rows == 0 || columns.empty() || (space_rows_ != 0 && rows != space_rows_) ||
+            (layer_count_ != 0 && rows != layer_rows_)) {
+            throw std::invalid_argument("Число строк f_x должно совпадать с сеткой слоёв");
         }
         auto names = get_names(columns);
         check_new_names(names);
-        save_columns(directory_ / "f_x.csv", names, rows, columns);
-        space_names_ = std::move(names);
+        for (const auto& column : columns) {
+            if (!column.data || (column.N != 0 && column.N < rows)) {
+                throw std::invalid_argument("Некорректный массив f_x: " + std::string(column.name));
+            }
+        }
+        // Пространственные массивы копируются, поскольку сетка пишется при завершении.
+        for (const auto& column : columns) {
+            space_data_.emplace_back(column.data, column.data + rows);
+        }
+        space_names_.insert(space_names_.end(), names.begin(), names.end());
         space_rows_ = rows;
     }
 
@@ -228,6 +232,17 @@ public:
         check_open();
         if (layer_count_ != 0 && layer_count_ != time_rows_.size()) {
             throw std::logic_error("Каждому слою f_xt должна соответствовать строка в f_t");
+        }
+        if (!constant_values_.empty()) {
+            save_csv(directory_ / "c.csv", constant_names_,
+                     [&](std::ostream& out) { write_row(out, constant_values_); });
+        }
+        if (!space_data_.empty()) {
+            std::vector<WriterColumn> columns;
+            for (std::size_t i = 0; i < space_names_.size(); ++i) {
+                columns.push_back({space_names_[i], space_data_[i].data(), space_rows_});
+            }
+            save_columns(directory_ / "f_x.csv", space_names_, space_rows_, columns);
         }
         if (!time_rows_.empty()) {
             save_csv(directory_ / "f_t.csv", time_names_, [&](std::ostream& out) {

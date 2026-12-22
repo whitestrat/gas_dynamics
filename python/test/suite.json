@@ -1,9 +1,10 @@
 {
   "domain": [0.0, 1.0],
   "discontinuity": 0.5,
-  "initial_state_layout": "cells",
-  "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "weno5"],
-  "riemann_by_solver": {"eno3": "hllc", "weno5": "hllc"},
+  "initial_state_layout": "points",
+  "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "weno5", "semenov", "semenov_sim", "maccormack"],
+  "riemann_by_solver": {"eno3": "hllc", "weno5": "hllc", "maccormack": "none"},
+  "solver_options": {"maccormack": {"viscosity": "1"}},
   "entropy_wave": {
     "time": 1.0,
     "density": 1.0,
@@ -16,10 +17,10 @@
     "part2": {
       "kind": "profiles",
       "runs": [
-        {"tests": ["sod"], "N": [200], "CFL": [0.4]},
+        {"tests": ["sod"], "N": [200], "CFL": [0.4], "CFL_by_solver": {"maccormack": [0.8]}},
         {"tests": ["toro1", "toro3", "toro4", "toro5"], "N": [100, 200], "CFL": [0.4]},
         {
-          "tests": ["toro2"], "N": [100, 200], "CFL": [0.4], "CFL_by_solver": {"weno5": [0.2]},
+          "tests": ["toro2"], "N": [100, 200], "CFL": [0.4], "CFL_by_solver": {"weno5": [0.2], "maccormack": [0.05]},
           "solver_options": {
             "eno3": {"reconstruction_variables": "conservative"},
             "weno5": {"reconstruction_variables": "conservative"}
@@ -29,6 +30,7 @@
     },
     "part3": {
       "kind": "cfl",
+      "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "weno5"],
       "riemann_by_solver": {},
       "CFL": [0.3, 0.4, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.9, 1.0, 1.1],
       "limit_tests": ["toro_1", "toro_2", "toro_3", "toro_4"],
@@ -42,10 +44,11 @@
     "part4": {
       "kind": "convergence",
       "runs": [
-        {"tests": ["sod"], "N": [50, 100, 200, 400, 800], "CFL": [0.4]},
-        {"tests": ["toro1", "toro3", "toro4", "toro5"], "N": [100, 200, 400, 800], "CFL": [0.4]},
+        {"tests": ["sod"], "N": [50, 100, 200, 400, 800], "CFL": [0.4], "CFL_by_solver": {"maccormack": [0.8]}},
+        {"tests": ["toro1", "toro4", "toro5"], "N": [100, 200, 400, 800], "CFL": [0.4]},
+        {"tests": ["toro3"], "N": [100, 200, 400, 800], "CFL": [0.4], "CFL_by_solver": {"maccormack": [0.25]}},
         {
-          "tests": ["toro2"], "N": [100, 200, 400, 800], "CFL": [0.4], "CFL_by_solver": {"weno5": [0.2]},
+          "tests": ["toro2"], "N": [100, 200, 400, 800], "CFL": [0.4], "CFL_by_solver": {"weno5": [0.2], "maccormack": [0.05]},
           "solver_options": {
             "eno3": {"reconstruction_variables": "conservative"},
             "weno5": {"reconstruction_variables": "conservative"}
@@ -53,15 +56,18 @@
         },
         {
           "tests": ["entropy_wave"],
-          "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3"],
+          "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "semenov", "semenov_sim", "maccormack"],
           "N": [20, 40, 80, 160],
-          "CFL": [0.4]
+          "CFL": [0.4],
+          "CFL_by_solver": {"maccormack": [0.8]},
+          "solver_options": {"maccormack": {"viscosity": "None"}}
         },
         {
           "tests": ["smooth_variable_cfl"],
-          "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3"],
+          "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "semenov", "semenov_sim", "maccormack"],
           "N": [20, 40, 80, 160],
-          "CFL_by_N": {"20": 0.4, "40": 0.2, "80": 0.1, "160": 0.05}
+          "CFL_by_N": {"20": 0.4, "40": 0.2, "80": 0.1, "160": 0.05},
+          "solver_options": {"maccormack": {"viscosity": "None"}}
         },
         {
           "tests": ["entropy_wave"],
@@ -83,14 +89,24 @@
       "runs": [
         {
           "tests": ["sod"],
+          "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "weno5"],
           "N": [50, 100, 200, 400, 800],
           "CFL_from": {"series": "part3", "test": "toro_1", "N": 400}
         },
         {
+          "tests": ["sod"],
+          "solvers": ["semenov", "semenov_sim", "maccormack"],
+          "N": [50, 100, 200, 400, 800],
+          "CFL": [0.4],
+          "CFL_by_solver": {"maccormack": [0.8]}
+        },
+        {
           "tests": ["smooth_timing"],
-          "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3"],
+          "solvers": ["godunov", "godunov_kolgan", "gkr", "eno3", "semenov", "semenov_sim", "maccormack"],
           "N": [20, 40, 80, 160, 320],
-          "CFL": [0.4]
+          "CFL": [0.4],
+          "CFL_by_solver": {"maccormack": [0.8]},
+          "solver_options": {"maccormack": {"viscosity": "None"}}
         },
         {
           "tests": ["smooth_timing"],
