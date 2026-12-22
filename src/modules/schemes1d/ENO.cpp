@@ -69,20 +69,20 @@ public:
             mesh_data.resize(x0.size()+2*order);
             mesh = {mesh_data.data(), mesh_data.size()};
             for(size_t i = order; i < N+1-order; i++){
-                mesh.x[i] = x0[order];
+                mesh.x[i] = x0[i-order];
             }
 
             //Заполняем средние значения в консервативных переменных
             q_c.alocate(N); q.link(q_c);
             init_states(rho0, u0, P0, q.shift(order), EoS);
-            w_c.alocate(N); w.link(q_c);
+            w_c.alocate(N); w.link(w_c);
             EoS->to_primitive(q.shift(order), w.shift(order));
 
             size_t Np = N-2*order;
             time_layer = std::vector<WriterColumn>{
-                WriterColumn{"density", w.rho+order, Np}, 
-                WriterColumn{"velocity", w.u+order, Np},
-                WriterColumn{"pressure", w.P+order, Np}
+                WriterColumn{"density", w.rho+order}, 
+                WriterColumn{"velocity", w.u+order},
+                WriterColumn{"pressure", w.P+order}
             };
             vec centers(Np);
             for(size_t i = 0; i < Np; i++){
@@ -126,8 +126,6 @@ public:
             //Выделяем память под вспомогательные массивы
             a = vec(Np);
 
-            EoS->to_conservative(w, q);
-
             tmp_q_c.alocate(N);
             tmp_q.link(tmp_q_c);
 
@@ -155,6 +153,7 @@ public:
         double dt = tm->dt(q.shift(order), a, mesh.shift(order), CFL);
         double dt_dx = dt/h;
        
+        // CHECK: RK3_SSP
         //Запускаем Рунге-Кутту
 
         auto t0 = tm->now();

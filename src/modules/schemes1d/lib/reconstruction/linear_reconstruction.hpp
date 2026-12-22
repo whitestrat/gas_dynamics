@@ -54,6 +54,7 @@ bool is_close(double a, double b, double rtol = 1e-14, double atol = 1e-30){
     return std::abs(a - b) <= std::max(atol, rtol * std::max(std::abs(a), std::abs(b)));
 }
 
+// CHECK: SEMENOV_LIMIT
 size_t semenov(const W& w, const Mesh& mesh, W& result){
     //Проходим и увеличиваем наклоны где это возможно
     size_t iter_number = 0;
@@ -141,7 +142,7 @@ size_t simultaneous_tilt(const W& w, const Mesh& mesh, W& result){
 }
 
 //Получить значения по имеющимся приращениям
-void reconstruct_values(const W& w, const W& slopes, const Mesh& mesh, W& left, W& right){
+void reconstruct_values(const W w, const W slopes, const Mesh mesh, W left, W right){
     for(size_t j = 0; j < 3; j++){
         for(size_t i = 0; i < w.N; i++){
                 left[j][i] = w[j][i] - slopes[j][i]*0.5*(mesh.x[i+1] - mesh.x[i]);

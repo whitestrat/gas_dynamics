@@ -58,7 +58,7 @@ public:
         }
         return dt*CFL;
     }
-
+    // CHECK: CFL_DT
     double dt_CFL(Q q, vec& a, Mesh mesh, double CFL){
         double dt = BIG_NUMBER;
         double probe = 0.0;
@@ -73,9 +73,9 @@ public:
 
     //Выбирает шаг по времени исходя их условий для записи и конечного времени
     double choose_dt(double dt){
-        if(t+dt >= t_end){
-                _should_write = true;
-                dt = t_end - t;
+        if(t_end - t - dt <= 1e-12*t_end){
+            _should_write = true;
+            dt = t_end - t;
         }
         if(out_by_time){
             if(time_counter+dt >= time_interval){

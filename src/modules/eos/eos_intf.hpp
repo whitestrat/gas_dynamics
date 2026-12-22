@@ -19,38 +19,59 @@ struct GuessInput {
 class EOS {
 public:
     virtual ~EOS() = default;
-    
-    virtual void init(const double* params, std::size_t n) = 0;
-
     virtual double gamma() const = 0;
 
     // Функции состояния
-    virtual void internal_energy(const W w, double* result) const = 0;
-    virtual void internal_energy(const Q q, double* result) const = 0;
+    virtual int internal_energy (W w, double* result) const = 0;
+    virtual int total_energy    (W w, double* result) const = 0;
+    virtual int sound_speed     (W w, double* result) const = 0;
+    virtual void sound_speed    (Q q, double* result) const = 0;
+    virtual void sound_speed    (const vec& H, const vec& u, vec& c) const = 0;
+    virtual int entropy_function(W w, double* result) const = 0;
 
-    virtual void total_energy(const W w, double* result) const = 0;
-    virtual void total_energy(const Q q, double* result) const = 0;
+    virtual int pressure(const double* rho, const double* e, double* result, std::size_t n) const = 0;
+    virtual void pressure(Q q, double* result) const = 0;
+    virtual void flows_by_conservative(Q q, F result) const = 0;
 
-    virtual void sound_speed(const W w, double* result) const = 0;
-    virtual void sound_speed(const Q q, double* result) const = 0;
-
-    virtual void entropy_function(const W w, double* result) const = 0;
-    virtual void entropy_function(const Q q, double* result) const = 0;
-
-
-    // Давление
-    virtual void pressure(const W w, double* result) const = 0;
-    virtual void pressure(const Q q, double* result) const = 0;
+    virtual void pressure_by_conservative(Q q, double* result) const = 0;
 
     // Переходы между переменными
-    virtual void to_conservative(const W w, Q result) const = 0;
-    virtual void to_primitive   (const Q q, W result) const = 0;
+    virtual int to_conservative(W w, Q result) const = 0;
+    virtual int to_primitive   (Q q, W result) const = 0;
 
-    // Функция потоков по значению
-    virtual void flows(const Q q, F result, const std::size_t* face_ind = nullptr) const = 0;
-    virtual void flows(const W w, F result, const std::size_t* face_ind = nullptr) const  = 0;
 
-    // Функции точного Римана переехали в private RiemannExact в exact.cpp
+
+    // Функции для точной задачи Римана
+
+    // Функция Римана и ее производная для метода Ньютона
+    virtual int riemann_f(const double* rho, const double* P, const double* p,
+                          double* f, double* df, std::size_t n) const = 0;
+
+    // Плотность в звездной области
+    virtual int star_density(const double* rho, const double* P, const double* p_star,
+                             double* rho_star, std::size_t n) const = 0;
+
+    // Скорость УВ
+    virtual int shock_speed(const double* u, const double* P, const double* a,
+                            const double* p_star, int side, double* S, std::size_t n) const = 0;
+
+    // Скорость хвоста ВР
+    virtual int rarefaction_tail(const double* P, const double* a,
+                                       const double* u_star, const double* p_star, int side,
+                                       double* S_tail, std::size_t n) const = 0;
+
+    // Состояние внутри веера ВР в точке S
+    // side = +1 — левый веер, side = -1 — правый веер
+    virtual int rarefaction_fan(const double* rho, const double* u, const double* P,
+                                   const double* a, double S, int side,
+                                   double* rho_out, double* u_out, double* P_out,
+                                   std::size_t n) const = 0;
+
+    // GUESSP: 3 типовых + общая
+    virtual int guess_linear(const GuessInput* in, double* p_lin) const = 0;
+    virtual int guess_two_shocks(const GuessInput* in, const double* p_lin, double* p_out) const = 0;
+    virtual int guess_two_rarefactions(const GuessInput* in, double* p_out) const = 0;
+    virtual int guess_pressure(const GuessInput* in, double* p_out) const = 0;
 };
 
 namespace eos_intf{
