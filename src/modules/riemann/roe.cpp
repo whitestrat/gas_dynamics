@@ -16,18 +16,31 @@ inline bool positive(double v) { return std::isfinite(v) && v > 0.0; }
 
 // При разрушении расчета выбрасывается соответствующая ошибка
 void calc_error(const char* message, std::size_t i /*номер шага разрушения*/) {
-    throw std::runtime_error(std::string("invalid value in cell: RiemannRoe:: ") + message + " at index " + std::to_string(i));
+    throw std::runtime_error(std::string("RiemannRoe:: ") + message + " at index " + std::to_string(i));
 }
 
 
 class RiemannRoe : public RiemannSolver {
     const EOS* eos_;
     double gamma_;
-
+    bool entropy_correction_;
 public:
-    void init(const EOS* eos, const double*, std::size_t) override {
+    void init(const EOS* eos, const double* params, std::size_t n) override {
         if (!eos) {
             throw std::invalid_argument("RiemannRoe: empty eos");
+        }
+
+        if (n < 1) {
+            throw std::invalid_argument("RiemannRoe: empty params");
+        }
+
+        if (!params || n != 1 || (params[0] != 0.0 && params[0] != 1.0)) {
+            throw std::invalid_argument("RiemannRoe: invalid params");
+        }
+
+        entropy_correction_ = true;
+        if (params[0] == 0.0) {
+            entropy_correction_ = false;
         }
 
         eos_ = eos;
@@ -275,8 +288,11 @@ private:
 
         vectors(u_av.data(), H_av.data(), a_av.data(), lambda.data(), r.data(), nf);
         amplitudes(wL, wR, rho_av.data(), a_av.data(), alpha.data());
-        entropy_correction(wL, wR, lambda.data(), speed.data());
 
+        if (entropy_correction_) {
+            entropy_correction(wL, wR, lambda.data(), speed.data());
+        }
+        
         // Стандартные потоки слева и справа
         Container FL_data, FR_data; // см. пояснение принципа работы в flux_S0
         FL_data.alocate(nf);

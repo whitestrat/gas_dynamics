@@ -1,0 +1,40 @@
+{
+    "type": "gd1d",
+    "path": "/home/vssannikov/workspace/gas_dynamics/results/SANDBOX",
+    "mesh": "/home/vssannikov/workspace/gas_dynamics/results/SANDBOX/mesh.csv",
+    "initial_state": "/home/vssannikov/workspace/gas_dynamics/results/SANDBOX/initial_state.csv",
+    "initial_state_layout": "cells",
+    "boundary": {
+        "left": {
+            "type": "zero_gradient",
+            "params": {}
+        },
+        "right": {
+            "type": "zero_gradient",
+            "params": {}
+        }
+    },
+    "time": {
+        "t_end": 0.012,
+        "CFL": 0.125,
+        "latest_step_only": true
+    },
+    "modules": {
+        "solver": {
+            "name": "godunov_kolgan",
+            "options": {
+                "reconstruction": "minmod",
+                "use_max_reconstruction": "semenov"
+            }
+        },
+        "eos": "ideal_gas",
+        "eos_params": {
+            "gamma": 1.4
+        },
+        "riemann_solver": "exact",
+        "riemann_params": {
+            "eps": 1e-06,
+            "max_iter": 100
+        }
+    }
+}
