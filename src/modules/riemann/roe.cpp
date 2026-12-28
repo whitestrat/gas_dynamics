@@ -23,9 +23,9 @@ void calc_error(const char* message, std::size_t i /*номер шага раз�
 class RiemannRoe : public RiemannSolver {
     const EOS* eos_;
     double gamma_;
-    bool enthropy_correction_;
+    bool entropy_correction_;
 public:
-    void init(const EOS* eos, const double* params, std::size_t) override {
+    void init(const EOS* eos, const double* params, std::size_t n) override {
         if (!eos) {
             throw std::invalid_argument("RiemannRoe: empty eos");
         }
